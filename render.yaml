@@ -1,0 +1,36 @@
+# Render Blueprint — one Python web service for Duora.
+# The production database is the owner's Supabase Postgres, supplied via
+# the DATABASE_URL env var (sync: false) — Render does NOT create a
+# database for this service. See README.md for the full walkthrough.
+services:
+  - type: web
+    name: duora
+    runtime: python
+    plan: free
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.3"
+      - key: JWT_SECRET
+        generateValue: true
+      # Secrets — entered by you in the Render dashboard, never committed.
+      # DATABASE_URL points at your Supabase Postgres (see README).
+      - key: DATABASE_URL
+        sync: false
+      - key: LIVEKIT_URL
+        sync: false
+      - key: LIVEKIT_API_KEY
+        sync: false
+      - key: LIVEKIT_API_SECRET
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false

@@ -1,0 +1,1202 @@
+"use strict";
+/* Duora SPA — vanilla JS, no build step. All state lives server-side;
+   study time is always computed from the server's stored timestamps. */
+const $ = (sel, el = document) => el.querySelector(sel);
+const app = $("#app");
+let token = localStorage.getItem("duora_token") || "";
+let me = null; // /api/me payload
+let view = "dashboard";
+let timerInterval = null;
+let chatInterval = null;
+
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.hidden = false;
+  setTimeout(() => (t.hidden = true), 3200);
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    ...opts,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(opts.headers || {}),
+    },
+  });
+  let data = null;
+  const text = await res.text();
+  try { data = JSON.parse(text); } catch { data = text; }
+  if (!res.ok) {
+    const msg = (data && data.detail) || `Request failed (${res.status})`;
+    throw new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+  }
+  return data;
+}
+
+async function apiRaw(path, opts = {}) {
+  const res = await fetch(path, {
+    ...opts,
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(opts.headers || {}) },
+  });
+  if (!res.ok) throw new Error(`Request failed (${res.status})`);
+  return res;
+}
+
+function fmtHMS(seconds) {
+  seconds = Math.max(0, Math.floor(seconds || 0));
+  const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60), s = seconds % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+function fmtHours(seconds) {
+  const h = (seconds || 0) / 3600;
+  return h >= 10 ? h.toFixed(1) + "h" : h.toFixed(2) + "h";
+}
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function downloadBlob(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
+/* Session duration from stored timestamps (mirrors the server rule). */
+function sessionElapsed(s, now = Date.now()) {
+  if (s.status === "ended" || s.status === "discarded") return s.duration_seconds || 0;
+  const start = new Date(s.started_at).getTime();
+  let paused = (s.paused_seconds || 0) * 1000;
+  if (s.status === "paused" && s.pause_started_at) {
+    paused += now - new Date(s.pause_started_at).getTime();
+  }
+  return Math.max(0, (now - start - paused) / 1000);
+}
+
+/* ------------------------------------------------------------ auth */
+
+function renderAuth(mode = "login") {
+  clearInterval(timerInterval); clearInterval(chatInterval);
+  app.innerHTML = `
+  <div class="auth-wrap">
+    <div style="text-align:center;margin-bottom:22px">
+      <div style="font-size:34px;font-weight:800;letter-spacing:3px">DUORA</div>
+      <div class="muted small">Two Minds. One Journey. Endless Growth.</div>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0">${mode === "login" ? "Welcome back" : "Create your account"}</h2>
+      ${mode === "register" ? `<label>Your name</label><input id="auth-name" placeholder="e.g. Aditya">` : ""}
+      <label>Email</label><input id="auth-email" type="email" placeholder="you@example.com">
+      <label>Password</label><input id="auth-pass" type="password" placeholder="6+ characters">
+      <div style="height:14px"></div>
+      <button id="auth-go" style="width:100%">${mode === "login" ? "Log in" : "Register"}</button>
+      <p class="small muted" style="text-align:center">
+        ${mode === "login"
+          ? `New to Duora? <a href="#" id="auth-switch">Create an account</a>`
+          : `Already have an account? <a href="#" id="auth-switch">Log in</a>`}
+      </p>
+      <p class="small muted">Each partner registers their own account, then you connect with a one-time invite code.</p>
+    </div>
+  </div>`;
+  $("#auth-switch").onclick = (e) => { e.preventDefault(); renderAuth(mode === "login" ? "register" : "login"); };
+  $("#auth-go").onclick = async () => {
+    try {
+      const body = { email: $("#auth-email").value, password: $("#auth-pass").value };
+      if (mode === "register") body.name = $("#auth-name").value;
+      const data = await api(`/api/auth/${mode === "login" ? "login" : "register"}`, {
+        method: "POST", body: JSON.stringify(body),
+      });
+      token = data.token;
+      localStorage.setItem("duora_token", token);
+      await boot();
+    } catch (err) { toast(err.message); }
+  };
+}
+
+/* ------------------------------------------------------------ shell */
+
+const NAV = [
+  ["dashboard", "🏠 Dashboard"], ["tracker", "⏱️ Study Tracker"], ["calendar", "📅 Calendar"],
+  ["studydate", "💞 Study Date"], ["vault", "🗄️ My Vault"], ["sharedvault", "🤝 Shared Vault"],
+  ["tasks", "✅ Tasks & Planner"], ["goals", "🎯 Goals & Challenges"], ["analytics", "📊 Analytics"],
+  ["ai", "🤖 AI Assistant"], ["journey", "🌱 Our Journey"], ["notifications", "🔔 Notifications"],
+  ["settings", "⚙️ Settings"],
+];
+const MOBILE_NAV = [["dashboard", "Home"], ["tracker", "Timer"], ["studydate", "Study Date"], ["vault", "Vault"], ["settings", "Settings"]];
+
+function shell(mainHtml) {
+  const unread = "";
+  app.innerHTML = `
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="logo">DUORA</div>
+      <div class="tagline">Two Minds. One Journey.<br>Endless Growth.</div>
+      ${NAV.map(([v, label]) => `<a class="navitem ${view === v ? "active" : ""}" data-nav="${v}">${label}</a>`).join("")}
+      <div style="margin-top:18px" class="small muted">
+        Signed in as<br><b style="color:var(--text)">${esc(me.user.name)}</b><br>
+        ${me.partner ? `Partner: <b style="color:var(--text)">${esc(me.partner.name)}</b>` : "No partner connected yet"}
+      </div>
+      <div style="height:10px"></div>
+      <button class="secondary" id="theme-btn">${document.documentElement.dataset.theme === "light" ? "🌙 Dark" : "☀️ Light"}</button>
+      <button class="secondary" id="logout-btn">Log out</button>
+    </aside>
+    <main class="main">${mainHtml}</main>
+    <nav class="bottomnav">
+      ${MOBILE_NAV.map(([v, label]) => `<a data-nav="${v}" class="${view === v ? "active" : ""}">${label}</a>`).join("")}
+    </nav>
+  </div>`;
+  document.querySelectorAll("[data-nav]").forEach((el) => {
+    el.onclick = () => { view = el.dataset.nav; render(); };
+  });
+  $("#logout-btn").onclick = () => {
+    token = ""; localStorage.removeItem("duora_token"); me = null; renderAuth();
+  };
+  $("#theme-btn").onclick = async () => {
+    const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    document.documentElement.dataset.theme = next;
+    localStorage.setItem("duora_theme", next);
+    try { await api("/api/me/preferences", { method: "PUT", body: JSON.stringify({ theme: next }) }); } catch {}
+    render();
+  };
+}
+
+async function boot() {
+  me = await api("/api/me");
+  document.documentElement.dataset.theme = me.theme || localStorage.getItem("duora_theme") || "dark";
+  render();
+}
+
+function render() {
+  clearInterval(timerInterval); clearInterval(chatInterval);
+  ({ dashboard: vDashboard, tracker: vTracker, calendar: vCalendar, studydate: vStudyDate,
+     vault: () => vVault("private"), sharedvault: () => vVault("shared"), tasks: vTasks,
+     goals: vGoals, analytics: vAnalytics, ai: vAI, journey: vJourney,
+     notifications: vNotifications, settings: vSettings }[view] || vDashboard)();
+}
+
+function partnerBanner() {
+  if (me.partner) return "";
+  return `<div class="card" style="border-color:var(--accent2)">
+    <b>Connect with your partner</b>
+    <p class="small muted">Generate an invite code and send it to your partner, or enter the code they sent you. Codes are single-use and expire in 7 days.</p>
+    <div class="row">
+      <button id="invite-create">Generate invite code</button>
+      <input id="invite-code" placeholder="DUO-XXXXXX" style="max-width:180px">
+      <button class="pink" id="invite-accept">Accept code</button>
+    </div>
+    <div id="invite-out" class="small" style="margin-top:8px"></div>
+  </div>`;
+}
+function wirePartnerBanner() {
+  const create = $("#invite-create"), accept = $("#invite-accept");
+  if (!create) return;
+  create.onclick = async () => {
+    try {
+      const inv = await api("/api/invitations", { method: "POST" });
+      $("#invite-out").innerHTML = `Your code: <b style="font-size:18px">${esc(inv.code)}</b> — expires ${new Date(inv.expires_at).toLocaleDateString()}`;
+    } catch (e) { toast(e.message); }
+  };
+  accept.onclick = async () => {
+    try {
+      await api("/api/invitations/accept", { method: "POST", body: JSON.stringify({ code: $("#invite-code").value }) });
+      toast("Connected! 🎉");
+      await boot();
+    } catch (e) { toast(e.message); }
+  };
+}
+
+
+/* ------------------------------------------------------------ views */
+
+async function vDashboard() {
+  shell(`<h1>Dashboard</h1><div class="card">Loading…</div>`);
+  const [d, cal, plant, ach] = await Promise.all([
+    api("/api/dashboard"), api("/api/calendar"), api("/api/plant"), api("/api/achievements"),
+  ]);
+  const goalPct = Math.min(100, Math.round(100 * (d.mine.today_seconds / 60) / (d.daily_goal_minutes || 120)));
+  const subjectBars = Object.entries(d.mine.by_subject).map(([k, v]) => {
+    const max = Math.max(1, ...Object.values(d.mine.by_subject));
+    return `<div class="bar-row"><span class="bar-label">${esc(k)}</span><span class="bar-track"><div class="bar-fill" style="width:${Math.round(100 * v / max)}%"></div></span><span class="bar-val">${fmtHours(v)}</span></div>`;
+  }).join("") || `<p class="muted small">No sessions yet — start one from the Study Tracker.</p>`;
+  const heat = buildHeatmap(cal.days);
+  shell(`
+  <h1>Dashboard</h1>
+  ${partnerBanner()}
+  <div class="grid">
+    <div class="card"><div class="stat-num">${fmtHours(d.mine.today_seconds)}</div><div class="stat-label">You today</div>
+      <div class="progress" style="margin-top:10px"><div style="width:${goalPct}%"></div></div>
+      <div class="small muted" style="margin-top:6px">${goalPct}% of your ${d.daily_goal_minutes} min daily goal</div></div>
+    <div class="card"><div class="stat-num">${fmtHours(d.mine.week_seconds)}</div><div class="stat-label">You this week · ${fmtHours(d.mine.month_seconds)} this month</div>
+      <div class="small muted" style="margin-top:8px">🔥 ${d.mine.streak_days}-day streak · ${d.mine.session_count} sessions total</div></div>
+    ${d.partner ? `<div class="card"><div class="stat-num">${fmtHours(d.partner.today_seconds)}</div><div class="stat-label">${esc(d.partner.user.name)} today</div>
+      <div class="small muted" style="margin-top:8px">🔥 ${d.partner.streak_days}-day streak · ${fmtHours(d.partner.total_seconds)} all time</div></div>
+    <div class="card"><div class="stat-num">${fmtHours(d.combined.total_seconds)}</div><div class="stat-label">Combined together</div>
+      <div class="small muted" style="margin-top:8px">${fmtHours(d.combined.week_seconds)} this week · ${d.combined.session_count} sessions</div></div>` :
+    `<div class="card"><div class="stat-num">—</div><div class="stat-label">Partner</div><div class="small muted">Connect with your partner to see combined progress.</div></div>`}
+    <div class="card"><div class="stat-num">${plant.stage.split(" ")[0] === "Seed" && !plant.connected ? "🌰" : ["🌰","🌱","🌿","🪴","🌸","🌳","🏡"][["Seed","Sprout","Seedling","Young plant","Blooming","Flourishing","Garden"].indexOf(plant.stage)] || "🌱"} ${plant.energy}</div>
+      <div class="stat-label">Shared plant — ${esc(plant.stage)}</div>
+      <div class="small muted" style="margin-top:8px">⭐ ${ach.points} points · ${ach.catalogue.filter(a => a.unlocked).length}/${ach.catalogue.length} achievements</div></div>
+  </div>
+  <div class="card"><h3 style="margin-top:0">Your subjects</h3>${subjectBars}</div>
+  <div class="card"><h3 style="margin-top:0">Last 26 weeks</h3><div class="heatmap">${heat}</div>
+    <p class="small muted">Every square is a day. Keep the chain going — together.</p></div>
+  <div class="grid">
+    <div class="card"><h3 style="margin-top:0">Recent sessions</h3>
+      ${d.mine.recent_sessions.map(s => `<div class="list-row"><span>${esc(s.subject_name || "Study")} · ${esc(s.session_type)}</span><span class="muted small">${fmtHMS(s.duration_seconds)}</span></div>`).join("") || `<p class="muted small">None yet.</p>`}</div>
+    <div class="card"><h3 style="margin-top:0">Coming up</h3>
+      ${d.upcoming_exams.map(e => `<div class="list-row"><span>📝 ${esc(e.name)}</span><span class="badge">${e.days_left} days · ${e.syllabus_percent}% syllabus</span></div>`).join("")}
+      ${d.upcoming_tasks.map(t => `<div class="list-row"><span>✅ ${esc(t.title)}${t.shared ? " (shared)" : ""}</span><span class="badge">${esc(t.priority)}</span></div>`).join("")}
+      ${(!d.upcoming_exams.length && !d.upcoming_tasks.length) ? `<p class="muted small">No exams or tasks yet — add them in Tasks & Planner.</p>` : ""}</div>
+  </div>`);
+  wirePartnerBanner();
+}
+
+function buildHeatmap(days) {
+  const cells = [];
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  for (let i = 181; i >= 0; i--) {
+    const d = new Date(today - i * 86400000);
+    const key = d.toISOString().slice(0, 10);
+    const secs = days[key] || 0;
+    const lvl = secs === 0 ? "" : secs < 1800 ? "h1" : secs < 3600 ? "h2" : secs < 7200 ? "h3" : "h4";
+    cells.push(`<div class="${lvl}" title="${key}: ${fmtHours(secs)}"></div>`);
+  }
+  return cells.join("");
+}
+
+async function vCalendar() {
+  shell(`<h1>Study Calendar</h1><div class="card">Loading…</div>`);
+  const cal = await api("/api/calendar");
+  shell(`<h1>Study Calendar</h1>
+  <div class="card"><h3 style="margin-top:0">Activity heatmap — last 26 weeks</h3>
+    <div class="heatmap">${buildHeatmap(cal.days)}</div>
+    <p class="small muted">🔥 Current streak: ${cal.streak_days} day(s). A day counts when you complete at least 1 minute of study.</p></div>
+  <div class="card"><h3 style="margin-top:0">Your most active days</h3>
+    ${Object.entries(cal.days).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([d, s]) =>
+      `<div class="list-row"><span>${d}</span><span>${fmtHours(s)}</span></div>`).join("") || `<p class="muted small">No study days recorded yet.</p>`}
+  </div>`);
+}
+
+async function vTracker() {
+  shell(`<h1>Study Tracker</h1><div class="card">Loading…</div>`);
+  const [subjects, active, history] = await Promise.all([
+    api("/api/subjects"), api("/api/sessions/active"), api("/api/sessions"),
+  ]);
+  const subjectOptions = subjects.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join("");
+  shell(`
+  <h1>Study Tracker</h1>
+  <div class="card" id="timer-card">
+    ${active ? `
+      <div class="stat-label" style="text-align:center">${esc(active.session_type)} · ${esc(active.subject_name || "")} ${esc(active.topic || "")}</div>
+      <div class="timer-big" id="live-timer">00:00:00</div>
+      <div class="row" style="justify-content:center">
+        ${active.status === "active" ? `<button id="t-pause">⏸ Pause</button>` : `<button id="t-resume">▶ Resume</button>`}
+        <button class="pink" id="t-end">✔ End session</button>
+        <button class="secondary" id="t-deep">🌙 Deep Work</button>
+        <button class="danger" id="t-discard">Discard</button>
+      </div>
+      <p class="small muted" style="text-align:center">Timer is computed from stored start/pause timestamps — refresh or close the tab and it stays correct.</p>`
+    : `
+      <h3 style="margin-top:0">Start a session</h3>
+      <div class="row">
+        <span class="grow"><label>Subject</label><select id="s-subject"><option value="">— none —</option>${subjectOptions}</select></span>
+        <span class="grow"><label>Topic</label><input id="s-topic" placeholder="e.g. Binary Search Trees"></span>
+      </div>
+      <div class="row">
+        <span class="grow"><label>Type</label><select id="s-type">
+          ${["Individual Study","Deep Work","Pomodoro","Study Date","Revision","Practice","Reading"].map(t => `<option>${t}</option>`).join("")}
+        </select></span>
+        <span class="grow"><label>Pomodoro preset (optional)</label><select id="s-pomo">
+          <option value="">—</option><option value="25/5">25 / 5</option><option value="50/10">50 / 10</option><option value="90/15">90 / 15</option>
+        </select></span>
+      </div>
+      <label>Goal for this session</label><input id="s-goal" placeholder="e.g. Finish 10 problems">
+      <div style="height:12px"></div>
+      <button id="t-start">▶ Start studying</button>`}
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Subjects</h3>
+    <div class="row"><input id="sub-name" placeholder="New subject, e.g. Data Structures" class="grow">
+      <input id="sub-color" type="color" value="#A78BFA" style="width:52px;padding:4px">
+      <button id="sub-add">Add</button></div>
+    ${subjects.map(s => `<div class="list-row"><span>● <span style="color:${esc(s.color)}">■</span> ${esc(s.name)}</span>
+      <span class="small muted">${fmtHours(s.total_seconds)} · ${s.session_count} sessions</span>
+      <button class="secondary" data-delsub="${s.id}">Delete</button></div>`).join("") || `<p class="muted small">No subjects yet.</p>`}
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Add a manual session</h3>
+    <div class="row">
+      <input id="m-subject" placeholder="Subject" class="grow">
+      <input id="m-minutes" type="number" min="1" placeholder="Minutes" style="width:110px">
+      <input id="m-date" type="date" style="width:160px">
+      <button id="m-add">Log session</button>
+    </div>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">History</h3>
+    <div class="row"><input id="h-filter" placeholder="Filter by subject…" class="grow"></div>
+    <div id="history-list">
+    ${history.map(s => `<div class="list-row" data-subj="${esc(s.subject_name)}"><span>${esc(s.subject_name || "Study")} — ${esc(s.topic || s.session_type)}<br><span class="small muted">${new Date(s.started_at).toLocaleString()}</span></span><span>${fmtHMS(s.duration_seconds)}</span></div>`).join("") || `<p class="muted small">No completed sessions yet.</p>`}
+    </div>
+  </div>`);
+  const tick = () => {
+    const el = $("#live-timer");
+    if (el && active) el.textContent = fmtHMS(sessionElapsed(active));
+  };
+  if (active) { tick(); timerInterval = setInterval(tick, 1000); }
+  const startBtn = $("#t-start");
+  if (startBtn) startBtn.onclick = async () => {
+    try {
+      const sel = $("#s-subject");
+      await api("/api/sessions/start", { method: "POST", body: JSON.stringify({
+        subject_id: sel.value ? Number(sel.value) : null,
+        topic: $("#s-topic").value, session_type: $("#s-type").value,
+        pomodoro_preset: $("#s-pomo").value || null, goal: $("#s-goal").value,
+      })});
+      render();
+    } catch (e) { toast(e.message); }
+  };
+  const wire = (id, action) => { const b = $(id); if (b) b.onclick = async () => { try { await api(`/api/sessions/${active.id}/${action}`, { method: "POST" }); render(); } catch (e) { toast(e.message); } }; };
+  wire("#t-pause", "pause"); wire("#t-resume", "resume"); wire("#t-discard", "discard");
+  const endBtn = $("#t-end");
+  if (endBtn) endBtn.onclick = async () => {
+    try {
+      const done = await api(`/api/sessions/${active.id}/end`, { method: "POST" });
+      toast(`Session saved: ${fmtHMS(done.duration_seconds)} ✔`);
+      render();
+    } catch (e) { toast(e.message); }
+  };
+  const deepBtn = $("#t-deep");
+  if (deepBtn) deepBtn.onclick = () => openDeepWork(active);
+  $("#sub-add").onclick = async () => {
+    try {
+      await api("/api/subjects", { method: "POST", body: JSON.stringify({ name: $("#sub-name").value, color: $("#sub-color").value }) });
+      render();
+    } catch (e) { toast(e.message); }
+  };
+  document.querySelectorAll("[data-delsub]").forEach(b => b.onclick = async () => {
+    await api(`/api/subjects/${b.dataset.delsub}`, { method: "DELETE" }); render();
+  });
+  $("#m-add").onclick = async () => {
+    try {
+      await api("/api/sessions/manual", { method: "POST", body: JSON.stringify({
+        subject_name: $("#m-subject").value, minutes: Number($("#m-minutes").value),
+        date: $("#m-date").value || null,
+      })});
+      toast("Manual session logged");
+      render();
+    } catch (e) { toast(e.message); }
+  };
+  const filter = $("#h-filter");
+  if (filter) filter.oninput = () => {
+    document.querySelectorAll("#history-list .list-row").forEach(r => {
+      r.style.display = r.dataset.subj.toLowerCase().includes(filter.value.toLowerCase()) ? "" : "none";
+    });
+  };
+}
+
+function openDeepWork(active) {
+  const div = document.createElement("div");
+  div.className = "deepwork";
+  div.innerHTML = `
+    <div class="stat-label">${esc(active.session_type)} · ${esc(active.subject_name || "")}</div>
+    <div class="timer-big" id="dw-timer">${fmtHMS(sessionElapsed(active))}</div>
+    <div class="small muted">${esc(active.goal || "Stay with it. One thing at a time.")}</div>
+    <div class="row">
+      <button id="dw-end">✔ End session</button>
+      <button class="secondary" id="dw-exit">Exit Deep Work</button>
+    </div>`;
+  document.body.appendChild(div);
+  const iv = setInterval(() => { const el = $("#dw-timer"); if (el) el.textContent = fmtHMS(sessionElapsed(active)); }, 1000);
+  $("#dw-exit").onclick = () => { clearInterval(iv); div.remove(); };
+  $("#dw-end").onclick = async () => {
+    try { await api(`/api/sessions/${active.id}/end`, { method: "POST" }); } catch (e) { toast(e.message); }
+    clearInterval(iv); div.remove(); render();
+  };
+}
+
+
+let vaultScope = "private";
+async function vVault(scope) {
+  vaultScope = scope;
+  const isShared = scope === "shared";
+  shell(`<h1>${isShared ? "Shared Vault" : "My Vault"}</h1><div class="card">Loading…</div>`);
+  const [files, folders, sharedWithMe] = await Promise.all([
+    api(`/api/vault/files?scope=${scope}`),
+    api(`/api/vault/folders?scope=${scope}`),
+    isShared ? Promise.resolve([]) : api("/api/vault/files?scope=shared_with_me"),
+  ]);
+  shell(`
+  <h1>${isShared ? "Shared Vault" : "My Vault"}</h1>
+  ${!isShared && !me.partner ? `<div class="card"><p class="small muted">Your private vault is yours alone — even your partner cannot see these files unless you explicitly share one.</p></div>` : ""}
+  <div class="card">
+    <h3 style="margin-top:0">Upload ${isShared ? "to the shared vault" : "a file"}</h3>
+    <div class="row">
+      <input type="file" id="v-file" class="grow">
+      <input id="v-tags" placeholder="Tags (comma separated)" style="width:200px">
+      <button id="v-upload">Upload</button>
+    </div>
+    <p class="small muted">PDF, DOC/DOCX, PPT/PPTX, TXT, CSV, XLS/XLSX, JPG/PNG/WebP · 15 MB max. Text is extracted from documents for the AI assistant — only for you (and anyone you share with).</p>
+    <div class="row">
+      <input id="v-folder-name" placeholder="New folder name" class="grow">
+      <button class="secondary" id="v-folder-add">Create folder</button>
+      <input id="v-search" placeholder="Search files…" class="grow">
+    </div>
+    ${folders.map(f => `<span class="badge">📁 ${esc(f.name)} <a href="#" data-delfolder="${f.id}" style="color:var(--danger)">✕</a></span>`).join(" ")}
+  </div>
+  <div class="card"><h3 style="margin-top:0">${isShared ? "Shared files" : "Your files"}</h3><div id="v-list">
+    ${files.map(f => fileRow(f, isShared)).join("") || `<p class="muted small">No files yet.</p>`}
+  </div></div>
+  ${!isShared ? `<div class="card"><h3 style="margin-top:0">Shared with me</h3>
+    ${sharedWithMe.map(f => fileRow(f, false, true)).join("") || `<p class="muted small">Nothing shared with you yet.</p>`}</div>` : ""}`);
+  $("#v-upload").onclick = async () => {
+    const input = $("#v-file");
+    if (!input.files.length) return toast("Choose a file first");
+    const fd = new FormData();
+    fd.append("file", input.files[0]);
+    fd.append("scope", scope);
+    fd.append("tags", $("#v-tags").value);
+    try {
+      const res = await apiRaw("/api/vault/upload", { method: "POST", body: fd });
+      const data = await res.json();
+      toast(data.text_extracted ? `Uploaded — ${data.chunks} text chunks indexed for AI` : "Uploaded (no extractable text found)");
+      render();
+    } catch (e) { toast(e.message); }
+  };
+  $("#v-folder-add").onclick = async () => {
+    try {
+      await api("/api/vault/folders", { method: "POST", body: JSON.stringify({ name: $("#v-folder-name").value, scope }) });
+      render();
+    } catch (e) { toast(e.message); }
+  };
+  $("#v-search").oninput = async (e) => {
+    const rows = await api(`/api/vault/files?scope=${scope}&search=${encodeURIComponent(e.target.value)}`);
+    $("#v-list").innerHTML = rows.map(f => fileRow(f, isShared)).join("") || `<p class="muted small">No matches.</p>`;
+    wireFileRows();
+  };
+  document.querySelectorAll("[data-delfolder]").forEach(a => a.onclick = async (e) => {
+    e.preventDefault();
+    await api(`/api/vault/folders/${a.dataset.delfolder}`, { method: "DELETE" }); render();
+  });
+  wireFileRows();
+}
+function fileRow(f, isShared, sharedWithMe = false) {
+  const mine = f.owner_id === me.user.id;
+  return `<div class="file-row">
+    <span>${f.favourite ? "⭐" : "📄"} <b>${esc(f.name)}</b><br>
+      <span class="small muted">${(f.size / 1024).toFixed(1)} KB · ${new Date(f.created_at).toLocaleDateString()}${f.tags ? " · " + esc(f.tags) : ""}${f.shared_by ? " · shared by " + esc(f.shared_by) : ""}${f.has_text ? " · AI-indexed" : ""}</span></span>
+    <span class="row">
+      <button class="secondary" data-dl="${f.id}" data-name="${esc(f.name)}">Download</button>
+      ${f.has_text ? `<button class="secondary" data-preview="${f.id}">Preview text</button>` : ""}
+      ${mine && !isShared && !sharedWithMe ? `<button class="secondary" data-fav="${f.id}">${f.favourite ? "Unstar" : "Star"}</button>
+      <button class="pink" data-share="${f.id}">Share with partner</button>
+      <button class="secondary" data-revoke="${f.id}">Revoke</button>
+      <button class="danger" data-del="${f.id}">Delete</button>` : ""}
+      ${isShared && mine ? `<button class="danger" data-del="${f.id}">Delete</button>` : ""}
+    </span></div>`;
+}
+function wireFileRows() {
+  document.querySelectorAll("[data-dl]").forEach(b => b.onclick = async () => {
+    try {
+      const res = await apiRaw(`/api/vault/files/${b.dataset.dl}/download`);
+      downloadBlob(await res.blob(), b.dataset.name);
+    } catch (e) { toast(e.message); }
+  });
+  document.querySelectorAll("[data-preview]").forEach(b => b.onclick = async () => {
+    try {
+      const data = await api(`/api/vault/files/${b.dataset.preview}/text`);
+      alert(data.text.slice(0, 2000) || "No extractable text in this file.");
+    } catch (e) { toast(e.message); }
+  });
+  document.querySelectorAll("[data-fav]").forEach(b => b.onclick = async () => {
+    const files = await api(`/api/vault/files?scope=${vaultScope}`);
+    const f = files.find(x => x.id == b.dataset.fav);
+    await api(`/api/vault/files/${b.dataset.fav}`, { method: "PATCH", body: JSON.stringify({ favourite: !(f && f.favourite) }) });
+    render();
+  });
+  document.querySelectorAll("[data-share]").forEach(b => b.onclick = async () => {
+    try { await api(`/api/vault/files/${b.dataset.share}/share`, { method: "POST" }); toast("Shared with your partner ✔"); }
+    catch (e) { toast(e.message); }
+  });
+  document.querySelectorAll("[data-revoke]").forEach(b => b.onclick = async () => {
+    await api(`/api/vault/files/${b.dataset.revoke}/share`, { method: "DELETE" }); toast("Sharing revoked");
+  });
+  document.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+    if (!confirm("Delete this file?")) return;
+    await api(`/api/vault/files/${b.dataset.del}`, { method: "DELETE" }); render();
+  });
+}
+
+/* ------------------------------------------------------- study date */
+
+let currentRoom = null;
+async function vStudyDate() {
+  shell(`<h1>Study Date</h1><div class="card">Loading…</div>`);
+  const rooms = await api("/api/rooms");
+  if (currentRoom) {
+    const room = rooms.find(r => r.id === currentRoom);
+    if (room) return vRoom(room);
+    currentRoom = null;
+  }
+  shell(`
+  <h1>Study Date</h1>
+  ${partnerBanner()}
+  <div class="card">
+    <h3 style="margin-top:0">Start or schedule a Study Date</h3>
+    <div class="row">
+      <input id="r-name" placeholder="Name, e.g. Evening DSA together" class="grow">
+      <input id="r-subject" placeholder="Subject (optional)" style="width:180px">
+    </div>
+    <div class="row" style="margin-top:8px">
+      <input id="r-when" type="datetime-local" style="width:230px">
+      <input id="r-mins" type="number" value="50" style="width:110px" title="Expected minutes">
+      <input id="r-msg" placeholder="Message for your partner (optional)" class="grow">
+      <button id="r-create">Create room</button>
+    </div>
+    <p class="small muted">Leave the date empty for an instant Study Date. Rooms are private to your couple — tokens are minted on the server and scoped to the room.</p>
+  </div>
+  <div class="card"><h3 style="margin-top:0">Your rooms</h3>
+    ${rooms.map(r => `<div class="list-row"><span><b>${esc(r.name)}</b> ${r.subject_name ? "· " + esc(r.subject_name) : ""}<br>
+      <span class="small muted">${r.scheduled_at ? new Date(r.scheduled_at).toLocaleString() : "Instant"} · ${r.expected_minutes} min · ${r.status}</span></span>
+      <button data-join="${r.id}">Open room</button></div>`).join("") || `<p class="muted small">No Study Dates yet.</p>`}
+  </div>`);
+  wirePartnerBanner();
+  $("#r-create").onclick = async () => {
+    try {
+      const room = await api("/api/rooms", { method: "POST", body: JSON.stringify({
+        name: $("#r-name").value || "Study Date", subject_name: $("#r-subject").value,
+        scheduled_at: $("#r-when").value || null, expected_minutes: Number($("#r-mins").value) || 50,
+        message: $("#r-msg").value,
+      })});
+      currentRoom = room.id;
+      render();
+    } catch (e) { toast(e.message); }
+  };
+  document.querySelectorAll("[data-join]").forEach(b => b.onclick = () => { currentRoom = Number(b.dataset.join); render(); });
+}
+
+async function vRoom(room) {
+  shell(`<h1>${esc(room.name)}</h1><div class="card">Loading room…</div>`);
+  const [tokenInfo, workspace] = await Promise.all([
+    api(`/api/rooms/${room.id}/token`, { method: "POST" }),
+    api(`/api/rooms/${room.id}/workspace`),
+  ]);
+  shell(`
+  <div class="row"><button class="secondary" id="room-back">← All rooms</button>
+  <h1 style="margin:0">${esc(room.name)}</h1>
+  <span class="badge">${room.silent_mode ? "🤫 Silent Study Mode on" : "Silent mode off"}</span></div>
+  <div style="height:12px"></div>
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
+    <div class="card">
+      <h3 style="margin-top:0">Video</h3>
+      <div id="lk-local"></div><div id="lk-remote"></div>
+      ${tokenInfo.configured
+        ? `<div class="row"><button id="lk-join">🎥 Join with camera & mic</button>
+           <button class="secondary" id="lk-screen">🖥️ Share screen</button>
+           <button class="danger" id="lk-leave">Leave video</button></div>
+           <p class="small muted">Camera and mic stay off until you join. Sharing uses your browser's own permission prompt — nothing is ever captured silently.</p>`
+        : `<p class="small" style="color:var(--warning)">${esc(tokenInfo.message || "Video pending — LiveKit is not configured on this server.")}</p>
+           <p class="small muted">Everything else in this room works now: chat, shared Pomodoro, notes and whiteboard.</p>`}
+      <div style="height:10px"></div>
+      <h4>Shared Pomodoro</h4>
+      <div class="row">
+        <select id="room-pomo" style="width:130px"><option value="25/5">25 / 5</option><option value="50/10">50 / 10</option><option value="90/15">90 / 15</option></select>
+        <button id="room-pomo-start">Start focus session together</button>
+        <button class="secondary" id="room-silent">${room.silent_mode ? "Turn silent mode off" : "🤫 Silent Study Mode"}</button>
+      </div>
+      <div id="room-active" class="small" style="margin-top:8px"></div>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">Live chat</h3>
+      <div class="chatbox" id="chat-box"></div>
+      <div class="row" style="margin-top:8px">
+        ${["❤️","👍","☕","🔥","📚","✨"].map(e => `<button class="secondary" data-react="${e}">${e}</button>`).join("")}
+      </div>
+      <div class="row" style="margin-top:8px">
+        <input id="chat-input" placeholder="Message…" class="grow">
+        <button id="chat-send">Send</button>
+      </div>
+    </div>
+  </div>
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
+    <div class="card">
+      <h3 style="margin-top:0">Shared notes</h3>
+      <textarea id="room-notes" rows="8" placeholder="Notes you both can edit…">${esc(workspace.notes || "")}</textarea>
+      <div style="height:8px"></div><button id="notes-save">Save notes</button>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">Whiteboard</h3>
+      <canvas class="whiteboard" id="wb" width="640" height="360"></canvas>
+      <div class="row" style="margin-top:8px">
+        <button class="secondary" id="wb-save">Save board</button>
+        <button class="danger" id="wb-clear">Clear board</button>
+      </div>
+    </div>
+  </div>`);
+  $("#room-back").onclick = () => { currentRoom = null; render(); };
+  // chat
+  const loadChat = async () => {
+    const box = $("#chat-box");
+    if (!box) return;
+    const msgs = await api(`/api/rooms/${room.id}/chat`);
+    box.innerHTML = msgs.map(m => m.kind === "reaction"
+      ? `<div class="chatmsg ${m.user_id === me.user.id ? "mine" : ""}" style="font-size:20px">${esc(m.text)}</div>`
+      : `<div class="chatmsg ${m.user_id === me.user.id ? "mine" : ""}"><b>${esc(m.author)}</b> · <span class="small">${new Date(m.created_at).toLocaleTimeString()}</span><br>${esc(m.text)}</div>`).join("");
+    box.scrollTop = box.scrollHeight;
+  };
+  await loadChat();
+  chatInterval = setInterval(loadChat, 3000);
+  const sendChat = async (text, kind = "text") => {
+    if (!text) return;
+    await api(`/api/rooms/${room.id}/chat`, { method: "POST", body: JSON.stringify({ text, kind }) });
+    $("#chat-input").value = "";
+    loadChat();
+  };
+  $("#chat-send").onclick = () => sendChat($("#chat-input").value.trim());
+  $("#chat-input").onkeydown = (e) => { if (e.key === "Enter") sendChat($("#chat-input").value.trim()); };
+  document.querySelectorAll("[data-react]").forEach(b => b.onclick = () => sendChat(b.dataset.react, "reaction"));
+  // notes + whiteboard
+  $("#notes-save").onclick = async () => {
+    await api(`/api/rooms/${room.id}`, { method: "PATCH", body: JSON.stringify({ notes: $("#room-notes").value }) });
+    toast("Notes saved");
+  };
+  const canvas = $("#wb"), ctx = canvas.getContext("2d");
+  ctx.lineWidth = 2; ctx.strokeStyle = "#242236"; ctx.lineCap = "round";
+  let strokes = [];
+  try { strokes = JSON.parse(workspace.whiteboard || "[]"); } catch {}
+  const redraw = () => {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    for (const line of strokes) {
+      ctx.beginPath();
+      line.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+      ctx.stroke();
+    }
+  };
+  redraw();
+  let drawing = false, current = null;
+  const pos = (e) => {
+    const r = canvas.getBoundingClientRect();
+    return [(e.clientX - r.left) * canvas.width / r.width, (e.clientY - r.top) * canvas.height / r.height];
+  };
+  canvas.onpointerdown = (e) => { drawing = true; current = [pos(e)]; strokes.push(current); };
+  canvas.onpointermove = (e) => { if (drawing) { current.push(pos(e)); redraw(); } };
+  canvas.onpointerup = () => { drawing = false; };
+  $("#wb-save").onclick = async () => {
+    await api(`/api/rooms/${room.id}`, { method: "PATCH", body: JSON.stringify({ whiteboard: JSON.stringify(strokes) }) });
+    toast("Whiteboard saved");
+  };
+  $("#wb-clear").onclick = () => { strokes = []; redraw(); };
+  // silent + pomodoro
+  $("#room-silent").onclick = async () => {
+    await api(`/api/rooms/${room.id}`, { method: "PATCH", body: JSON.stringify({ silent_mode: !room.silent_mode }) });
+    render();
+  };
+  $("#room-pomo-start").onclick = async () => {
+    try {
+      const s = await api("/api/sessions/start", { method: "POST", body: JSON.stringify({
+        session_type: "Study Date", pomodoro_preset: $("#room-pomo").value,
+        subject_name: room.subject_name || "", room_id: room.id,
+      })});
+      $("#room-active").innerHTML = `Focus session running (started ${new Date(s.started_at).toLocaleTimeString()}). End it from the Study Tracker when you're done — it counts toward both your history and this room.`;
+    } catch (e) { toast(e.message); }
+  };
+  // LiveKit
+  if (tokenInfo.configured) {
+    let lkRoom = null;
+    $("#lk-join").onclick = async () => {
+      try {
+        if (!window.LivekitClient) throw new Error("LiveKit client failed to load");
+        lkRoom = new LivekitClient.Room({ adaptiveStream: true });
+        lkRoom.on(LivekitClient.RoomEvent.TrackSubscribed, (track) => {
+          if (track.kind === "video" || track.kind === "audio") {
+            const el = track.attach();
+            $("#lk-remote").appendChild(el);
+          }
+        });
+        await lkRoom.connect(tokenInfo.ws_url, tokenInfo.token);
+        await lkRoom.localParticipant.enableCameraAndMicrophone();
+        const camPub = lkRoom.localParticipant.getTrackPublication(LivekitClient.Track.Source.Camera);
+        if (camPub && camPub.track) $("#lk-local").appendChild(camPub.track.attach());
+        toast("Connected 🎥");
+      } catch (e) { toast("Video: " + e.message); }
+    };
+    $("#lk-screen").onclick = async () => {
+      try {
+        if (!lkRoom) throw new Error("Join the video first");
+        await lkRoom.localParticipant.setScreenShareEnabled(true);
+      } catch (e) { toast("Screen share: " + e.message); }
+    };
+    $("#lk-leave").onclick = async () => { if (lkRoom) { await lkRoom.disconnect(); lkRoom = null; $("#lk-local").innerHTML = ""; $("#lk-remote").innerHTML = ""; } };
+  }
+}
+
+
+async function vTasks() {
+  shell(`<h1>Tasks & Planner</h1><div class="card">Loading…</div>`);
+  const [tasks, exams] = await Promise.all([api("/api/tasks"), api("/api/exams")]);
+  shell(`
+  <h1>Tasks & Planner</h1>
+  <div class="card">
+    <h3 style="margin-top:0">Add a task</h3>
+    <div class="row">
+      <input id="t-title" placeholder="Task title" class="grow">
+      <input id="t-subject" placeholder="Subject" style="width:150px">
+      <select id="t-priority" style="width:110px"><option>low</option><option selected>medium</option><option>high</option></select>
+      <input id="t-deadline" type="date" style="width:160px">
+      <label style="margin:0"><input type="checkbox" id="t-shared" style="width:auto"> Shared</label>
+      <button id="t-add">Add task</button>
+    </div>
+  </div>
+  <div class="card"><h3 style="margin-top:0">Tasks</h3>
+    ${tasks.map(t => `<div class="list-row">
+      <span><input type="checkbox" data-task="${t.id}" ${t.done ? "checked" : ""} style="width:auto"> ${t.done ? "<s>" : ""}${esc(t.title)}${t.done ? "</s>" : ""}
+      <span class="small muted">${t.shared ? "· shared" : ""} ${t.subject_name ? "· " + esc(t.subject_name) : ""} ${t.deadline ? "· due " + new Date(t.deadline).toLocaleDateString() : ""}</span></span>
+      <span class="row"><span class="badge">${esc(t.priority)}</span>${t.user_id === me.user.id ? `<button class="secondary" data-deltask="${t.id}">Delete</button>` : ""}</span></div>`).join("") || `<p class="muted small">No tasks yet.</p>`}
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Exams</h3>
+    <div class="row">
+      <input id="e-name" placeholder="Exam name" class="grow">
+      <input id="e-date" type="date" style="width:170px">
+      <input id="e-syllabus" type="number" min="0" max="100" placeholder="% done" style="width:100px">
+      <button id="e-add">Add exam</button>
+    </div>
+    ${exams.map(e => `<div class="list-row"><span>📝 <b>${esc(e.name)}</b></span>
+      <span class="row"><span class="badge">${e.days_left} days left</span>
+      <input type="number" min="0" max="100" value="${e.syllabus_percent}" data-syllabus="${e.id}" style="width:76px" title="Syllabus %">
+      <button class="secondary" data-delexam="${e.id}">Delete</button></span></div>`).join("") || `<p class="muted small">No exams yet.</p>`}
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Weekly planner</h3>
+    <p class="small muted">Your open tasks by due date this week. For a generated day-by-day plan to an exam, use the AI Study Planner in the AI Assistant.</p>
+    ${tasks.filter(t => !t.done).map(t => `<div class="list-row"><span>${esc(t.title)}</span><span class="small muted">${t.deadline ? new Date(t.deadline).toLocaleDateString() : "No deadline"}</span></div>`).join("") || `<p class="muted small">Nothing scheduled.</p>`}
+  </div>`);
+  $("#t-add").onclick = async () => {
+    try {
+      await api("/api/tasks", { method: "POST", body: JSON.stringify({
+        title: $("#t-title").value, subject_name: $("#t-subject").value,
+        priority: $("#t-priority").value, deadline: $("#t-deadline").value || null,
+        shared: $("#t-shared").checked,
+      })});
+      render();
+    } catch (e) { toast(e.message); }
+  };
+  document.querySelectorAll("[data-task]").forEach(cb => cb.onchange = async () => {
+    await api(`/api/tasks/${cb.dataset.task}`, { method: "PATCH", body: JSON.stringify({ done: cb.checked }) });
+    render();
+  });
+  document.querySelectorAll("[data-deltask]").forEach(b => b.onclick = async () => {
+    await api(`/api/tasks/${b.dataset.deltask}`, { method: "DELETE" }); render();
+  });
+  $("#e-add").onclick = async () => {
+    try {
+      await api("/api/exams", { method: "POST", body: JSON.stringify({
+        name: $("#e-name").value, exam_date: $("#e-date").value,
+        syllabus_percent: Number($("#e-syllabus").value) || 0,
+      })});
+      render();
+    } catch (e) { toast(e.message); }
+  };
+  document.querySelectorAll("[data-syllabus]").forEach(inp => inp.onchange = async () => {
+    await api(`/api/exams/${inp.dataset.syllabus}`, { method: "PATCH", body: JSON.stringify({ syllabus_percent: Number(inp.value) }) });
+    toast("Syllabus progress saved");
+  });
+  document.querySelectorAll("[data-delexam]").forEach(b => b.onclick = async () => {
+    await api(`/api/exams/${b.dataset.delexam}`, { method: "DELETE" }); render();
+  });
+}
+
+async function vGoals() {
+  shell(`<h1>Goals & Challenges</h1><div class="card">Loading…</div>`);
+  const [goals, ach, plant, motivation, checkins, commitments, challenges, quizzes] = await Promise.all([
+    api("/api/goals"), api("/api/achievements"), api("/api/plant"), api("/api/motivation"),
+    api("/api/checkins"), api("/api/commitments"), api("/api/challenges"), api("/api/quizzes"),
+  ]);
+  const names = { [me.user.id]: me.user.name }; if (me.partner) names[me.partner.id] = me.partner.name;
+  shell(`
+  <h1>Goals & Challenges</h1>
+  <div class="card">
+    <h3 style="margin-top:0">New goal</h3>
+    <div class="row">
+      <input id="g-title" placeholder="e.g. 100 combined hours this week" class="grow">
+      <input id="g-target" type="number" value="120" style="width:110px" title="Target minutes">
+      <select id="g-period" style="width:110px"><option>daily</option><option selected>weekly</option><option>monthly</option></select>
+      <select id="g-scope" style="width:130px"><option value="individual">Just me</option><option value="couple">Couple goal</option></select>
+      <button id="g-add">Add goal</button>
+    </div>
+  </div>
+  <div class="card"><h3 style="margin-top:0">Goals</h3>
+    ${goals.map(g => `<div style="margin-bottom:14px">
+      <div class="row"><b>${esc(g.title)}</b><span class="badge">${g.scope} · ${g.period}</span>
+      <span class="grow"></span><span class="small muted">${g.minutes_done} / ${g.target_minutes} min</span>
+      ${g.scope === "individual" || true ? `<button class="secondary" data-delgoal="${g.id}">Delete</button>` : ""}</div>
+      <div class="progress"><div style="width:${g.percent}%"></div></div>
+      <div class="small muted">${Object.entries(g.contributions || {}).map(([uid, mins]) => `${esc(names[uid] || "Partner")}: ${mins} min`).join(" · ")}</div>
+    </div>`).join("") || `<p class="muted small">No goals yet.</p>`}
+  </div>
+  <div class="grid">
+    <div class="card"><h3 style="margin-top:0">Achievements · ⭐ ${ach.points} points</h3>
+      ${ach.catalogue.map(a => `<span class="badge ${a.unlocked ? "" : "locked"}" style="margin:3px">${a.unlocked ? "🏅" : "🔒"} ${esc(a.label)}</span>`).join("")}
+      <p class="small muted" style="margin-top:10px">Points unlock themes and decorations — rewards are for consistency, never for overstudying. Take breaks.</p></div>
+    <div class="card"><h3 style="margin-top:0">Your shared plant</h3>
+      <div class="stat-num">${esc(plant.stage)}</div>
+      <div class="stat-label">${plant.connected ? `${plant.energy} growth energy — every completed session from either of you adds energy.` : "Connect with a partner to grow a plant together."}</div></div>
+  </div>
+  <div class="card"><h3 style="margin-top:0">Challenges</h3>
+    <div class="row"><input id="c-title" placeholder="e.g. Beat last week's total together" class="grow">
+      <input id="c-target" type="number" value="300" style="width:110px" title="Combined minutes this week">
+      <button id="c-add">Start challenge</button></div>
+    ${challenges.map(c => `<div class="list-row"><span>${esc(c.title)}</span><span class="small muted">${c.minutes_this_week} / ${c.target_minutes} min this week ${c.done ? "· ✔ done" : ""}</span></div>`).join("")}
+  </div>
+  <div class="grid">
+    <div class="card"><h3 style="margin-top:0">Motivation notes</h3>
+      <div class="row"><input id="mo-text" placeholder="You've got this!" class="grow"><button id="mo-send">Send</button></div>
+      <div class="row" style="margin-top:6px"><label style="margin:0"><input type="checkbox" id="mo-pin" style="width:auto"> Pin</label>
+      <input id="mo-when" type="datetime-local" style="width:210px"></div>
+      ${motivation.map(n => `<div class="list-row"><span>${n.pinned ? "📌 " : ""}${esc(n.text)}<br><span class="small muted">from ${esc(n.from_name)}${n.scheduled_at ? " · scheduled" : ""}</span></span>
+        <button class="secondary" data-pin="${n.id}">${n.pinned ? "Unpin" : "Pin"}</button></div>`).join("") || `<p class="muted small">No notes yet.</p>`}</div>
+    <div class="card"><h3 style="margin-top:0">Daily check-in</h3>
+      <input id="ci-plan" placeholder="Today's study plan">
+      <div class="row" style="margin-top:6px"><input id="ci-mood" placeholder="Mood / motivation" class="grow">
+      <input id="ci-mins" type="number" placeholder="Expected minutes" style="width:150px"></div>
+      <input id="ci-prio" placeholder="Top priorities" style="margin-top:6px">
+      <div style="height:8px"></div><button id="ci-add">Check in</button>
+      ${checkins.map(c => `<div class="list-row"><span><b>${esc(c.name)}</b> ${c.mood ? "· " + esc(c.mood) : ""}<br><span class="small muted">${esc(c.plan)} ${c.expected_minutes ? "· " + c.expected_minutes + " min planned" : ""}</span></span></div>`).join("")}
+    </div>
+  </div>
+  <div class="card"><h3 style="margin-top:0">Accountability commitments</h3>
+    <div class="row"><input id="cm-text" placeholder="I will complete three DSA problems today" class="grow">
+      <input id="cm-deadline" type="date" style="width:160px"><button id="cm-add">Commit</button></div>
+    ${commitments.map(c => `<div class="list-row"><span>${c.mine ? `<input type="checkbox" data-commit="${c.id}" ${c.done ? "checked" : ""} style="width:auto">` : ""} ${c.done ? "<s>" : ""}${esc(c.text)}${c.done ? "</s>" : ""}<br>
+      <span class="small muted">by ${esc(c.name)}${c.deadline ? " · due " + new Date(c.deadline).toLocaleDateString() : ""}</span></span></div>`).join("") || `<p class="muted small">No commitments yet.</p>`}
+  </div>
+  <div class="card"><h3 style="margin-top:0">Partner quiz</h3>
+    <p class="small muted">Create a quiz for your partner. Format per question below — one per line: <code>Question | answer</code> (add <code>| option1, option2, option3</code> before the answer for MCQs is not needed — keep it simple: question and correct answer).</p>
+    <input id="q-title" placeholder="Quiz title">
+    <textarea id="q-body" rows="4" placeholder="What is a binary search tree? | A tree where left &lt; node &lt; right&#10;2 + 2 = ? | 4" style="margin-top:6px"></textarea>
+    <div style="height:8px"></div><button id="q-add">Send quiz to partner</button>
+    ${quizzes.map(q => `<div class="list-row"><span><b>${esc(q.title)}</b> · ${q.total} questions ${q.taken ? `· scored ${q.score}/${q.total}` : ""}</span>
+      ${q.mine_to_take && !q.taken ? `<button data-take="${q.id}">Take quiz</button>` : ""}</div>`).join("")}
+    <div id="quiz-taker"></div>
+  </div>`);
+  $("#g-add").onclick = async () => {
+    try {
+      await api("/api/goals", { method: "POST", body: JSON.stringify({
+        title: $("#g-title").value, target_minutes: Number($("#g-target").value),
+        period: $("#g-period").value, scope: $("#g-scope").value,
+      })});
+      render();
+    } catch (e) { toast(e.message); }
+  };
+  document.querySelectorAll("[data-delgoal]").forEach(b => b.onclick = async () => {
+    await api(`/api/goals/${b.dataset.delgoal}`, { method: "DELETE" }); render();
+  });
+  $("#c-add").onclick = async () => {
+    try {
+      await api("/api/challenges", { method: "POST", body: JSON.stringify({ title: $("#c-title").value, target_minutes: Number($("#c-target").value) }) });
+      render();
+    } catch (e) { toast(e.message); }
+  };
+  $("#mo-send").onclick = async () => {
+    try {
+      await api("/api/motivation", { method: "POST", body: JSON.stringify({
+        text: $("#mo-text").value, pinned: $("#mo-pin").checked,
+        scheduled_at: $("#mo-when").value || null,
+      })});
+      render();
+    } catch (e) { toast(e.message); }
+  };
+  document.querySelectorAll("[data-pin]").forEach(b => b.onclick = async () => {
+    const notes = await api("/api/motivation");
+    const n = notes.find(x => x.id == b.dataset.pin);
+    await api(`/api/motivation/${b.dataset.pin}`, { method: "PATCH", body: JSON.stringify({ pinned: !(n && n.pinned) }) });
+    render();
+  });
+  $("#ci-add").onclick = async () => {
+    await api("/api/checkins", { method: "POST", body: JSON.stringify({
+      plan: $("#ci-plan").value, mood: $("#ci-mood").value,
+      priorities: $("#ci-prio").value, expected_minutes: Number($("#ci-mins").value) || 0,
+    })});
+    render();
+  };
+  $("#cm-add").onclick = async () => {
+    await api("/api/commitments", { method: "POST", body: JSON.stringify({
+      text: $("#cm-text").value, deadline: $("#cm-deadline").value || null,
+    })});
+    render();
+  };
+  document.querySelectorAll("[data-commit]").forEach(cb => cb.onchange = async () => {
+    await api(`/api/commitments/${cb.dataset.commit}`, { method: "PATCH", body: JSON.stringify({ done: cb.checked }) });
+    render();
+  });
+  $("#q-add").onclick = async () => {
+    const questions = $("#q-body").value.split("\n").filter(l => l.includes("|")).map(l => {
+      const [question, answer] = l.split("|").map(s => s.trim());
+      return { question, type: "short", answer };
+    });
+    try {
+      await api("/api/quizzes", { method: "POST", body: JSON.stringify({ title: $("#q-title").value || "Partner quiz", questions }) });
+      toast("Quiz sent ✔"); render();
+    } catch (e) { toast(e.message); }
+  };
+  document.querySelectorAll("[data-take]").forEach(b => b.onclick = async () => {
+    const all = await api("/api/quizzes");
+    const q = all.find(x => x.id == b.dataset.take);
+    const box = $("#quiz-taker");
+    box.innerHTML = `<h4>${esc(q.title)}</h4>` + q.questions.map((qq, i) =>
+      `<label>${esc(qq.question)}</label><input data-ans="${i}">`).join("") +
+      `<div style="height:8px"></div><button id="q-submit">Submit answers</button>`;
+    $("#q-submit").onclick = async () => {
+      const answers = q.questions.map((_, i) => $(`[data-ans="${i}"]`).value);
+      try {
+        const res = await api(`/api/quizzes/${q.id}/submit`, { method: "POST", body: JSON.stringify({ answers }) });
+        toast(`You scored ${res.score}/${res.total}`);
+        render();
+      } catch (e) { toast(e.message); }
+    };
+  });
+}
+
+
+async function vAnalytics() {
+  shell(`<h1>Analytics</h1><div class="card">Loading…</div>`);
+  const [a, report] = await Promise.all([api("/api/analytics"), api("/api/reports/weekly")]);
+  const maxDay = Math.max(60, ...a.mine.daily_last_28.map(d => d.seconds));
+  const dayBars = a.mine.daily_last_28.slice(-14).map(d =>
+    `<div class="bar-row"><span class="bar-label">${d.date.slice(5)}</span><span class="bar-track"><div class="bar-fill" style="width:${Math.round(100 * d.seconds / maxDay)}%"></div></span><span class="bar-val">${fmtHours(d.seconds)}</span></div>`).join("");
+  const subjectBars = Object.entries(a.mine.by_subject).map(([k, v]) => {
+    const max = Math.max(1, ...Object.values(a.mine.by_subject));
+    return `<div class="bar-row"><span class="bar-label">${esc(k)}</span><span class="bar-track"><div class="bar-fill" style="width:${Math.round(100 * v / max)}%;background:var(--accent2)"></div></span><span class="bar-val">${fmtHours(v)}</span></div>`;
+  }).join("") || `<p class="muted small">No data yet.</p>`;
+  shell(`
+  <h1>Analytics</h1>
+  <div class="grid">
+    <div class="card"><div class="stat-num">${fmtHours(a.mine.total_seconds)}</div><div class="stat-label">Your total study time</div>
+      <div class="small muted">${a.mine.session_count} sessions · avg ${fmtHMS(a.mine.average_session_seconds)} per session · avg ${fmtHours(a.mine.average_daily_seconds)}/active day</div></div>
+    ${a.partner ? `<div class="card"><div class="stat-num">${fmtHours(a.combined.total_seconds)}</div><div class="stat-label">Combined</div>
+      <div class="small muted">You ${fmtHours(a.mine.total_seconds)} · ${esc(me.partner.name)} ${fmtHours(a.partner.total_seconds)} — a team total, not a contest.</div></div>` : ""}
+    <div class="card"><div class="stat-num">${a.mine.most_productive_hour === null ? "—" : a.mine.most_productive_hour + ":00"}</div><div class="stat-label">Your most productive hour</div>
+      <div class="small muted">${a.mine.pomodoro_count} Pomodoros completed · streak ${a.mine.streak_days} days</div></div>
+    ${a.focus_compatibility ? `<div class="card"><div class="stat-num">🤝</div><div class="stat-label">Focus compatibility</div><div class="small muted">${esc(a.focus_compatibility.message)}</div></div>` : ""}
+  </div>
+  <div class="card"><h3 style="margin-top:0">Last 14 days</h3>${dayBars}</div>
+  <div class="card"><h3 style="margin-top:0">Subject distribution</h3>${subjectBars}
+    <p class="small muted">Session types: ${Object.entries(a.mine.by_type).map(([k, v]) => `${esc(k)} × ${v}`).join(" · ") || "none yet"}</p></div>
+  <div class="card">
+    <h3 style="margin-top:0">Weekly couple report — week of ${esc(report.week_start)}</h3>
+    <div class="list-row"><span>Combined study</span><b>${fmtHours(report.combined_seconds)}</b></div>
+    <div class="list-row"><span>You</span><span>${fmtHours(report.mine.seconds)} · ${report.mine.sessions} sessions · top subject: ${esc(report.mine.top_subject || "—")}</span></div>
+    ${report.partner ? `<div class="list-row"><span>${esc(me.partner.name)}</span><span>${fmtHours(report.partner.seconds)} · ${report.partner.sessions} sessions · top subject: ${esc(report.partner.top_subject || "—")}</span></div>` : ""}
+    <div class="list-row"><span>Shared (Study Date) sessions</span><span>${report.shared_sessions}</span></div>
+    <div class="list-row"><span>New achievements this week</span><span>${report.new_achievements.length ? report.new_achievements.join(", ") : "none"}</span></div>
+    <div class="row" style="margin-top:10px">
+      <button id="exp-csv">⬇ Export sessions (CSV)</button>
+      <button class="secondary" id="exp-json">⬇ Export all my data (JSON)</button>
+      <button class="secondary" onclick="window.print()">🖨 Print / save report as PDF</button>
+    </div>
+    <p class="small muted">PDF export: use Print → Save as PDF — the report above is the printable version. All numbers here are computed from your stored sessions.</p>
+  </div>`);
+  $("#exp-csv").onclick = async () => {
+    const res = await apiRaw("/api/export/sessions.csv");
+    downloadBlob(await res.blob(), "duora-sessions.csv");
+  };
+  $("#exp-json").onclick = async () => {
+    const data = await api("/api/me/export");
+    downloadBlob(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), "duora-my-data.json");
+  };
+}
+
+async function vAI() {
+  shell(`<h1>AI Study Assistant</h1><div class="card">Loading…</div>`);
+  const [lib, integrations] = await Promise.all([api("/api/ai/library"), api("/api/integrations")]);
+  shell(`
+  <h1>AI Study Assistant</h1>
+  <div class="card">
+    <p class="small muted" style="margin-top:0">Answers come <b>only</b> from documents you can access — your vault, files shared with you, and the shared vault — with citations. If nothing relevant is found, the assistant says so instead of guessing.
+    ${integrations.groq.configured ? `Groq is connected (model: ${esc(integrations.groq.model)}).` : `<span style="color:var(--warning)">AI generation is pending: GROQ_API_KEY is not set on the server. Retrieval and citations still work.</span>`}
+    Retrieval here is lexical (keyword overlap), clearly labelled — not semantic embeddings.</p>
+    <label>Ask about your documents</label>
+    <div class="row"><input id="ai-q" placeholder="e.g. How does a binary search tree stay balanced?" class="grow">
+    <button id="ai-ask">Ask</button></div>
+    <div id="ai-answer" style="margin-top:12px"></div>
+  </div>
+  <div class="grid">
+    <div class="card"><h3 style="margin-top:0">Generate a quiz</h3>
+      <input id="ai-quiz-topic" placeholder="Topic covered by your documents">
+      <div style="height:8px"></div><button id="ai-quiz">Generate quiz</button>
+      <div id="ai-quiz-out" class="small" style="margin-top:10px"></div></div>
+    <div class="card"><h3 style="margin-top:0">Generate flashcards</h3>
+      <input id="ai-fc-topic" placeholder="Topic covered by your documents">
+      <div style="height:8px"></div><button id="ai-fc">Generate flashcards</button>
+      <div id="ai-fc-out" class="small" style="margin-top:10px"></div></div>
+  </div>
+  <div class="card"><h3 style="margin-top:0">AI study planner</h3>
+    <div class="row"><input id="p-name" placeholder="Exam name" class="grow">
+      <input id="p-date" type="date" style="width:170px">
+      <input id="p-hours" type="number" value="2" style="width:110px" title="Hours per day"></div>
+    <label>Syllabus topics (comma separated)</label>
+    <input id="p-syllabus" placeholder="Arrays, Trees, Graphs, Dynamic Programming">
+    <div style="height:8px"></div><button id="p-gen">Generate plan</button>
+    <div id="p-out" style="margin-top:10px"></div>
+    <p class="small muted">The plan is a suggestion you can edit freely — it never overwrites your existing tasks or schedule.</p></div>
+  <div class="card"><h3 style="margin-top:0">Your AI library</h3>
+    ${lib.flashcard_decks.map(d => `<div class="list-row"><span>🃏 <b>${esc(d.title)}</b> · ${d.cards.length} cards</span><button class="secondary" data-deck="${d.id}">Practice</button></div>`).join("")}
+    ${lib.quizzes.map(q => `<div class="list-row"><span>❓ <b>${esc(q.title)}</b> · ${q.questions.length} questions</span></div>`).join("")}
+    ${(!lib.flashcard_decks.length && !lib.quizzes.length) ? `<p class="muted small">Nothing generated yet.</p>` : ""}
+    <div id="deck-practice"></div>
+  </div>`);
+  const showCitations = (cites) => (cites && cites.length)
+    ? `<div style="margin-top:8px">${cites.map(c => `<div class="small muted">📎 ${esc(c.file_name)} (chunk ${c.chunk_index}): “${esc(c.excerpt)}…”</div>`).join("")}</div>` : "";
+  $("#ai-ask").onclick = async () => {
+    const out = $("#ai-answer");
+    out.innerHTML = "Thinking…";
+    try {
+      const r = await api("/api/ai/ask", { method: "POST", body: JSON.stringify({ question: $("#ai-q").value }) });
+      if (r.status === "answered") out.innerHTML = `<div>${esc(r.answer)}</div>${showCitations(r.citations)}`;
+      else if (r.status === "generation_pending") out.innerHTML = `<span style="color:var(--warning)">${esc(r.message)}</span>${showCitations(r.citations)}`;
+      else out.innerHTML = `<span>${esc(r.answer || r.message || "")}</span>${showCitations(r.citations)}`;
+    } catch (e) { out.textContent = e.message; }
+  };
+  $("#ai-quiz").onclick = async () => {
+    const out = $("#ai-quiz-out"); out.textContent = "Generating…";
+    try {
+      const r = await api("/api/ai/quiz", { method: "POST", body: JSON.stringify({ topic: $("#ai-quiz-topic").value }) });
+      if (r.status === "generated") {
+        out.innerHTML = r.questions.map((q, i) => `<div style="margin-bottom:8px"><b>Q${i + 1}.</b> ${esc(q.question)}<br><span class="muted">Answer: ${esc(q.answer)}${q.explanation ? " — " + esc(q.explanation) : ""}</span></div>`).join("") + showCitations(r.citations);
+      } else out.textContent = r.message || r.status;
+    } catch (e) { out.textContent = e.message; }
+  };
+  $("#ai-fc").onclick = async () => {
+    const out = $("#ai-fc-out"); out.textContent = "Generating…";
+    try {
+      const r = await api("/api/ai/flashcards", { method: "POST", body: JSON.stringify({ topic: $("#ai-fc-topic").value }) });
+      if (r.status === "generated") {
+        out.innerHTML = r.cards.map(c => `<div class="list-row"><span><b>${esc(c.front)}</b></span><span class="muted">${esc(c.back)}</span></div>`).join("") + showCitations(r.citations);
+        toast("Deck saved to your AI library");
+      } else out.textContent = r.message || r.status;
+    } catch (e) { out.textContent = e.message; }
+  };
+  $("#p-gen").onclick = async () => {
+    try {
+      const r = await api("/api/ai/planner", { method: "POST", body: JSON.stringify({
+        exam_name: $("#p-name").value, exam_date: $("#p-date").value,
+        syllabus: $("#p-syllabus").value, hours_per_day: Number($("#p-hours").value) || 2,
+      })});
+      $("#p-out").innerHTML = `<p class="small muted">${r.days_left} days to go. Plan:</p>` +
+        r.plan.map(d => `<div class="list-row"><span>${d.date}</span><span>${esc(d.kind)} — ${esc(d.topic)}</span><span class="muted small">${d.minutes} min</span></div>`).join("");
+    } catch (e) { toast(e.message); }
+  };
+  document.querySelectorAll("[data-deck]").forEach(b => b.onclick = () => {
+    const deck = lib.flashcard_decks.find(d => d.id == b.dataset.deck);
+    let i = 0, flipped = false;
+    const box = $("#deck-practice");
+    const draw = () => {
+      const c = deck.cards[i];
+      box.innerHTML = `<div class="card" style="text-align:center;cursor:pointer" id="fc-card">
+        <div class="small muted">Card ${i + 1} / ${deck.cards.length} — tap to flip</div>
+        <div style="font-size:20px;margin:14px 0">${esc(flipped ? c.back : c.front)}</div></div>
+        <div class="row" style="justify-content:center"><button class="secondary" id="fc-prev">← Prev</button><button class="secondary" id="fc-next">Next →</button></div>`;
+      $("#fc-card").onclick = () => { flipped = !flipped; draw(); };
+      $("#fc-prev").onclick = () => { i = (i - 1 + deck.cards.length) % deck.cards.length; flipped = false; draw(); };
+      $("#fc-next").onclick = () => { i = (i + 1) % deck.cards.length; flipped = false; draw(); };
+    };
+    if (deck && deck.cards.length) draw();
+  });
+}
+
+async function vJourney() {
+  shell(`<h1>Our Journey</h1><div class="card">Loading…</div>`);
+  const events = await api("/api/journey");
+  shell(`<h1>Our Journey</h1>
+  <div class="card">
+    ${events.map(e => `<div class="list-row"><span>${e.kind === "achievement" ? "🏅" : e.kind === "study_date" ? "💞" : "🎯"} ${esc(e.text)}</span><span class="small muted">${e.date ? new Date(e.date).toLocaleDateString() : ""}</span></div>`).join("") || `<p class="muted small">Your journey starts with your first session together.</p>`}
+  </div>`);
+}
+
+async function vNotifications() {
+  shell(`<h1>Notifications</h1><div class="card">Loading…</div>`);
+  const notes = await api("/api/notifications");
+  shell(`<h1>Notifications</h1>
+  <div class="card">
+    ${notes.map(n => `<div class="list-row"><span>${n.read ? "" : "🔵 "}${esc(n.text)}</span><span class="small muted">${new Date(n.created_at).toLocaleString()}</span></div>`).join("") || `<p class="muted small">No notifications yet.</p>`}
+    <div style="height:10px"></div><button class="secondary" id="n-read">Mark all read</button>
+  </div>`);
+  $("#n-read").onclick = async () => { await api("/api/notifications/read", { method: "POST" }); render(); };
+}
+
+async function vSettings() {
+  shell(`<h1>Settings</h1><div class="card">Loading…</div>`);
+  const integ = await api("/api/integrations");
+  const status = (ok) => ok ? `<span style="color:var(--success)">● Connected</span>` : `<span style="color:var(--warning)">● Not connected</span>`;
+  shell(`
+  <h1>Settings</h1>
+  ${partnerBanner()}
+  <div class="card">
+    <h3 style="margin-top:0">Profile & preferences</h3>
+    <p class="small muted">Signed in as <b>${esc(me.user.name)}</b> (${esc(me.user.email)})</p>
+    <label>Daily study goal (minutes)</label>
+    <div class="row"><input id="set-goal" type="number" value="${me.daily_goal_minutes}" style="width:130px"><button id="set-goal-save">Save</button></div>
+    <label>Privacy — what your partner can see</label>
+    <div class="row">
+      <label style="margin:0"><input type="checkbox" id="pv-activity" style="width:auto" ${me.privacy.share_activity !== false ? "checked" : ""}> Activity totals</label>
+      <label style="margin:0"><input type="checkbox" id="pv-subject" style="width:auto" ${me.privacy.share_subject !== false ? "checked" : ""}> Current subject & breakdown</label>
+      <label style="margin:0"><input type="checkbox" id="pv-schedule" style="width:auto" ${me.privacy.share_schedule !== false ? "checked" : ""}> Upcoming schedule</label>
+      <button class="secondary" id="pv-save">Save privacy</button>
+    </div>
+    <p class="small muted">Private vault files are never visible to your partner unless you explicitly share a file — these toggles only affect dashboard summaries.</p>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Integrations (server-side, keys masked)</h3>
+    <div class="list-row"><span>LiveKit — Study Date video</span><span>${status(integ.livekit.configured)} <span class="small muted">${esc(integ.livekit.url || "")} ${esc(integ.livekit.api_key_tail || "")}</span></span></div>
+    <div class="list-row"><span>Groq — AI assistant</span><span>${status(integ.groq.configured)} <span class="small muted">${esc(integ.groq.model)} ${esc(integ.groq.api_key_tail || "")}</span></span></div>
+    <div class="list-row"><span>Supabase — production port</span><span>${status(integ.supabase.configured)} <span class="small muted">${esc(integ.supabase.url || "")}</span></span></div>
+    <div class="list-row"><span>Database</span><span class="small muted">${esc(integ.database.kind)}</span></div>
+    <p class="small muted">${esc(integ.supabase.note)}</p>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Data & danger zone</h3>
+    <div class="row">
+      <button class="secondary" id="set-export">⬇ Export all my data</button>
+      ${me.partner ? `<button class="danger" id="set-disconnect">Disconnect from partner</button>` : ""}
+      <button class="danger" id="set-delete">Delete my account</button>
+    </div>
+    <p class="small muted">Disconnecting never exposes or transfers private files — sharing is revoked and the shared workspace is closed for both of you. Deleting your account removes your data permanently.</p>
+  </div>`);
+  wirePartnerBanner();
+  $("#set-goal-save").onclick = async () => {
+    await api("/api/me/preferences", { method: "PUT", body: JSON.stringify({ daily_goal_minutes: Number($("#set-goal").value) }) });
+    toast("Saved"); await boot();
+  };
+  $("#pv-save").onclick = async () => {
+    await api("/api/me/preferences", { method: "PUT", body: JSON.stringify({ privacy: {
+      share_activity: $("#pv-activity").checked, share_subject: $("#pv-subject").checked,
+      share_schedule: $("#pv-schedule").checked,
+    } })});
+    toast("Privacy saved"); await boot();
+  };
+  $("#set-export").onclick = async () => {
+    const data = await api("/api/me/export");
+    downloadBlob(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), "duora-my-data.json");
+  };
+  const disc = $("#set-disconnect");
+  if (disc) disc.onclick = async () => {
+    if (!confirm("Disconnect from your partner? The shared workspace will close for both of you. Private files stay private.")) return;
+    await api("/api/couples/disconnect", { method: "POST" });
+    toast("Disconnected"); await boot();
+  };
+  $("#set-delete").onclick = async () => {
+    if (!confirm("Delete your account and all your Duora data? This cannot be undone.")) return;
+    await api("/api/me", { method: "DELETE" });
+    token = ""; localStorage.removeItem("duora_token"); renderAuth();
+  };
+}
+
+/* ------------------------------------------------------------ init */
+document.documentElement.dataset.theme = localStorage.getItem("duora_theme") || "dark";
+if (token) {
+  boot().catch(() => renderAuth());
+} else {
+  renderAuth();
+}
