@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sqlalchemy.orm import Session as DbSession
@@ -25,6 +25,8 @@ from . import models
 from .config import masked_tail, settings
 from .db import Base, engine, get_db
 from .livekit import livekit_configured, mint_room_token
+import httpx
+import urllib.parse
 from .security import create_access_token, decode_access_token, hash_password, verify_password
 
 Base.metadata.create_all(bind=engine)
@@ -266,6 +268,89 @@ def register(body: AuthIn, db: DbSession = Depends(get_db)):
     db.commit()
     db.refresh(user)
     return {"token": create_access_token(user.id, user.email), "user": public_user(user)}
+
+
+@app.get("/api/auth/providers")
+def auth_providers():
+    return {"google": bool(settings.GOOGLE_CLIENT_ID and settings.GOOGLE_CLIENT_SECRET),
+            "email_password": True}
+
+
+def _public_base(request: Request) -> str:
+    if settings.PUBLIC_BASE_URL:
+        return settings.PUBLIC_BASE_URL.rstrip("/")
+    return str(request.base_url).rstrip("/")
+
+
+@app.get("/api/auth/google/start")
+def google_start(request: Request):
+    if not (settings.GOOGLE_CLIENT_ID and settings.GOOGLE_CLIENT_SECRET):
+        raise HTTPException(503, "Google login is not configured on this server yet")
+    state = secrets.token_urlsafe(24)
+    params = {
+        "client_id": settings.GOOGLE_CLIENT_ID,
+        "redirect_uri": f"{_public_base(request)}/api/auth/google/callback",
+        "response_type": "code",
+        "scope": "openid email profile",
+        "state": state,
+        "access_type": "online",
+        "prompt": "select_account",
+    }
+    resp = RedirectResponse(
+        "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode(params)
+    )
+    resp.set_cookie("duora_oauth_state", state, max_age=600, httponly=True, samesite="lax")
+    return resp
+
+
+@app.get("/api/auth/google/callback")
+def google_callback(request: Request, code: str = "", state: str = "",
+                    db: DbSession = Depends(get_db)):
+    def fail(msg: str):
+        return RedirectResponse(f"/?auth_error={urllib.parse.quote(msg)}")
+    if not (settings.GOOGLE_CLIENT_ID and settings.GOOGLE_CLIENT_SECRET):
+        return fail("Google login is not configured on this server yet")
+    if not code:
+        return fail("Google did not return an authorisation code")
+    if not state or state != request.cookies.get("duora_oauth_state", ""):
+        return fail("Login session expired or mismatched — please try again")
+    redirect_uri = f"{_public_base(request)}/api/auth/google/callback"
+    try:
+        with httpx.Client(timeout=20) as client:
+            tok = client.post("https://oauth2.googleapis.com/token", data={
+                "code": code,
+                "client_id": settings.GOOGLE_CLIENT_ID,
+                "client_secret": settings.GOOGLE_CLIENT_SECRET,
+                "redirect_uri": redirect_uri,
+                "grant_type": "authorization_code",
+            })
+            tok.raise_for_status()
+            access_token = tok.json().get("access_token", "")
+            info = client.get("https://openidconnect.googleapis.com/v1/userinfo",
+                              headers={"Authorization": f"Bearer {access_token}"})
+            info.raise_for_status()
+            profile = info.json()
+    except Exception:
+        return fail("Could not verify your Google sign-in — please try again")
+    email = (profile.get("email") or "").strip().lower()
+    if not email or not profile.get("email_verified"):
+        return fail("Your Google account email is not verified")
+    user = db.query(models.User).filter(models.User.email == email).first()
+    if not user:
+        user = models.User(
+            email=email,
+            name=(profile.get("name") or email.split("@")[0]).strip(),
+            # Google accounts have no Duora password; store an unusable
+            # random hash so password login cannot be guessed into it.
+            password_hash=hash_password(secrets.token_urlsafe(32)),
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+    jwt_token = create_access_token(user.id, user.email)
+    resp = RedirectResponse(f"/#token={jwt_token}")
+    resp.delete_cookie("duora_oauth_state")
+    return resp
 
 
 @app.post("/api/auth/login")
