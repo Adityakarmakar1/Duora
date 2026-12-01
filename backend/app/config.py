@@ -37,6 +37,13 @@ class Settings:
     SUPABASE_PUBLISHABLE_KEY: str = _get("SUPABASE_PUBLISHABLE_KEY")
     SUPABASE_SECRET_KEY: str = _get("SUPABASE_SECRET_KEY")
 
+    # Google OAuth login — server-side only. PUBLIC_BASE_URL is needed
+    # behind Render's proxy so the OAuth redirect_uri matches the one
+    # registered in Google Cloud exactly.
+    GOOGLE_CLIENT_ID: str = _get("GOOGLE_CLIENT_ID")
+    GOOGLE_CLIENT_SECRET: str = _get("GOOGLE_CLIENT_SECRET")
+    PUBLIC_BASE_URL: str = _get("PUBLIC_BASE_URL")
+
     # Uploads
     MAX_UPLOAD_BYTES: int = int(_get("MAX_UPLOAD_BYTES", str(15 * 1024 * 1024)))
 
