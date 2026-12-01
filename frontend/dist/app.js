@@ -97,10 +97,25 @@ function renderAuth(mode = "login") {
           ? `New to Duora? <a href="#" id="auth-switch">Create an account</a>`
           : `Already have an account? <a href="#" id="auth-switch">Log in</a>`}
       </p>
+      <div id="google-box">
+        <div style="display:flex;align-items:center;gap:10px;margin:14px 0">
+          <div style="flex:1;height:1px;background:var(--border,#2a2c44)"></div>
+          <span class="small muted">or</span>
+          <div style="flex:1;height:1px;background:var(--border,#2a2c44)"></div>
+        </div>
+        <a href="/api/auth/google/start" id="google-go" style="display:block;text-align:center;width:100%;padding:10px;border:1px solid var(--border,#2a2c44);border-radius:10px;color:inherit;text-decoration:none;font-weight:600">Continue with Google</a>
+        <p class="small muted" id="google-note" style="text-align:center;display:none">Google login is not configured on this server yet.</p>
+      </div>
       <p class="small muted">Each partner registers their own account, then you connect with a one-time invite code.</p>
     </div>
   </div>`;
   $("#auth-switch").onclick = (e) => { e.preventDefault(); renderAuth(mode === "login" ? "register" : "login"); };
+  fetch("/api/auth/providers").then(r => r.json()).then(pv => {
+    if (!pv.google) {
+      const b = $("#google-go"); if (b) { b.style.opacity = "0.45"; b.style.pointerEvents = "none"; }
+      const n = $("#google-note"); if (n) n.style.display = "block";
+    }
+  }).catch(() => {});
   $("#auth-go").onclick = async () => {
     try {
       const body = { email: $("#auth-email").value, password: $("#auth-pass").value };
@@ -1195,8 +1210,15 @@ async function vSettings() {
 
 /* ------------------------------------------------------------ init */
 document.documentElement.dataset.theme = localStorage.getItem("duora_theme") || "dark";
+if (location.hash.startsWith("#token=")) {
+  token = decodeURIComponent(location.hash.slice("#token=".length));
+  localStorage.setItem("duora_token", token);
+  history.replaceState(null, "", location.pathname);
+}
+const authError = new URLSearchParams(location.search).get("auth_error");
 if (token) {
   boot().catch(() => renderAuth());
 } else {
   renderAuth();
+  if (authError) setTimeout(() => toast(authError), 300);
 }
