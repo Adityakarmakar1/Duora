@@ -18,6 +18,7 @@ from sqlalchemy import (
     LargeBinary,
     String,
     Text,
+    TypeDecorator,
     UniqueConstraint,
 )
 
@@ -30,6 +31,30 @@ def utcnow() -> datetime:
 
 from .db import Base  # noqa: E402
 
+class NaiveUTCDateTime(TypeDecorator):
+    """DateTime that always returns naive UTC from the database.
+
+    Postgres returns timezone-aware datetimes for timestamptz columns
+    while SQLite returns naive ones; the app does all arithmetic with
+    naive UTC (see utcnow), so strip/convert tzinfo on the way out —
+    otherwise comparisons like ``inv.expires_at < utcnow()`` raise
+    TypeError on Postgres (the live invite-accept 500).
+    """
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_result_value(self, value, dialect):
+        if value is not None and value.tzinfo is not None:
+            return value.astimezone(timezone.utc).replace(tzinfo=None)
+        return value
+
+    def process_bind_param(self, value, dialect):
+        if value is not None and value.tzinfo is not None:
+            return value.astimezone(timezone.utc).replace(tzinfo=None)
+        return value
+
+
 
 class User(Base):
     __tablename__ = "users"
@@ -41,13 +66,13 @@ class User(Base):
     # Privacy: what the partner may see (JSON object of booleans).
     privacy = Column(Text, default='{"share_activity": true, "share_subject": true, "share_schedule": true}')
     daily_goal_minutes = Column(Integer, default=120)
-    created_at = Column(DateTime(timezone=True), default=utcnow)
+    created_at = Column(NaiveUTCDateTime(), default=utcnow)
 
 
 class Couple(Base):
     __tablename__ = "couples"
     id = Column(Integer, primary_key=True)
-    created_at = Column(DateTime(timezone=True), default=utcnow)
+    created_at = Column(NaiveUTCDateTime(), default=utcnow)
 
 
 class CoupleMember(Base):
@@ -56,7 +81,7 @@ class CoupleMember(Base):
     id = Column(Integer, primary_key=True)
     couple_id = Column(Integer, ForeignKey("couples.id"), nullable=False, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    joined_at = Column(DateTime(timezone=True), default=utcnow)
+    joined_at = Column(NaiveUTCDateTime(), default=utcnow)
 
 
 class Invitation(Base):
@@ -65,10 +90,10 @@ class Invitation(Base):
     couple_id = Column(Integer, ForeignKey("couples.id"), nullable=False)
     code = Column(String(32), unique=True, nullable=False, index=True)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
-    expires_at = Column(DateTime(timezone=True), nullable=False)
+    expires_at = Column(NaiveUTCDateTime(), nullable=False)
     used_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     revoked = Column(Boolean, default=False)
-    created_at = Column(DateTime(timezone=True), default=utcnow)
+    created_at = Column(NaiveUTCDateTime(), default=utcnow)
 
 
 class Subject(Base):
@@ -77,7 +102,7 @@ class Subject(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     name = Column(String(160), nullable=False)
     color = Column(String(16), default="#A78BFA")
-    created_at = Column(DateTime(timezone=True), default=utcnow)
+    created_at = Column(NaiveUTCDateTime(), default=utcnow)
 
 
 class StudySession(Base):
@@ -96,14 +121,14 @@ class StudySession(Base):
     goal = Column(String(300), default="")
     description = Column(Text, default="")
     status = Column(String(16), default="active")  # active | paused | ended | discarded
-    started_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
-    ended_at = Column(DateTime(timezone=True), nullable=True)
-    pause_started_at = Column(DateTime(timezone=True), nullable=True)
+    started_at = Column(NaiveUTCDateTime(), nullable=False, default=utcnow)
+    ended_at = Column(NaiveUTCDateTime(), nullable=True)
+    pause_started_at = Column(NaiveUTCDateTime(), nullable=True)
     paused_seconds = Column(Float, default=0.0)
     # For manual entries only: the authoritative logged duration.
     manual_seconds = Column(Float, nullable=True)
     room_id = Column(Integer, ForeignKey("study_rooms.id"), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=utcnow)
+    created_at = Column(NaiveUTCDateTime(), default=utcnow)
 
 
 class Goal(Base):
@@ -116,7 +141,7 @@ class Goal(Base):
     target_minutes = Column(Integer, nullable=False, default=60)
     period = Column(String(12), default="weekly")  # daily | weekly | monthly
     subject_name = Column(String(160), default="")
-    created_at = Column(DateTime(timezone=True), default=utcnow)
+    created_at = Column(NaiveUTCDateTime(), default=utcnow)
 
 
 class Task(Base):
@@ -129,10 +154,10 @@ class Task(Base):
     description = Column(Text, default="")
     subject_name = Column(String(160), default="")
     priority = Column(String(10), default="medium")
-    deadline = Column(DateTime(timezone=True), nullable=True)
+    deadline = Column(NaiveUTCDateTime(), nullable=True)
     estimated_minutes = Column(Integer, default=30)
     done = Column(Boolean, default=False)
-    created_at = Column(DateTime(timezone=True), default=utcnow)
+    created_at = Column(NaiveUTCDateTime(), default=utcnow)
 
 
 class Exam(Base):
@@ -140,9 +165,9 @@ class Exam(Base):
     id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     name = Column(String(200), nullable=False)
-    exam_date = Column(DateTime(timezone=True), nullable=False)
+    exam_date = Column(NaiveUTCDateTime(), nullable=False)
     syllabus_percent = Column(Integer, default=0)
-    created_at = Column(DateTime(timezone=True), default=utcnow)
+    created_at = Column(NaiveUTCDateTime(), default=utcnow)
 
 
 class VaultFolder(Base):
@@ -153,7 +178,7 @@ class VaultFolder(Base):
     scope = Column(String(10), default="private")  # private | shared
     name = Column(String(200), nullable=False)
     parent_id = Column(Integer, ForeignKey("vault_folders.id"), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=utcnow)
+    created_at = Column(NaiveUTCDateTime(), default=utcnow)
 
 
 class VaultFile(Base):
@@ -173,7 +198,7 @@ class VaultFile(Base):
     tags = Column(String(300), default="")
     favourite = Column(Boolean, default=False)
     text_content = Column(Text, default="")  # extracted text for AI retrieval
-    created_at = Column(DateTime(timezone=True), default=utcnow)
+    created_at = Column(NaiveUTCDateTime(), default=utcnow)
 
 
 class FileShare(Base):
@@ -183,7 +208,7 @@ class FileShare(Base):
     file_id = Column(Integer, ForeignKey("vault_files.id"), nullable=False, index=True)
     shared_by = Column(Integer, ForeignKey("users.id"), nullable=False)
     shared_with = Column(Integer, ForeignKey("users.id"), nullable=False)
-    created_at = Column(DateTime(timezone=True), default=utcnow)
+    created_at = Column(NaiveUTCDateTime(), default=utcnow)
 
 
 class DocumentChunk(Base):
@@ -203,13 +228,13 @@ class StudyRoom(Base):
     room_name = Column(String(80), unique=True, nullable=False)
     subject_name = Column(String(160), default="")
     message = Column(String(300), default="")
-    scheduled_at = Column(DateTime(timezone=True), nullable=True)
+    scheduled_at = Column(NaiveUTCDateTime(), nullable=True)
     expected_minutes = Column(Integer, default=50)
     status = Column(String(16), default="open")  # open | closed
     silent_mode = Column(Boolean, default=False)
     notes = Column(Text, default="")
     whiteboard = Column(Text, default="")  # JSON stroke list
-    created_at = Column(DateTime(timezone=True), default=utcnow)
+    created_at = Column(NaiveUTCDateTime(), default=utcnow)
 
 
 class ChatMessage(Base):
@@ -219,7 +244,7 @@ class ChatMessage(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     kind = Column(String(10), default="text")  # text | reaction
     text = Column(Text, nullable=False)
-    created_at = Column(DateTime(timezone=True), default=utcnow)
+    created_at = Column(NaiveUTCDateTime(), default=utcnow)
 
 
 class MotivationNote(Base):
@@ -230,8 +255,8 @@ class MotivationNote(Base):
     to_user = Column(Integer, ForeignKey("users.id"), nullable=False)
     text = Column(Text, nullable=False)
     pinned = Column(Boolean, default=False)
-    scheduled_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=utcnow)
+    scheduled_at = Column(NaiveUTCDateTime(), nullable=True)
+    created_at = Column(NaiveUTCDateTime(), default=utcnow)
 
 
 class CheckIn(Base):
@@ -243,7 +268,7 @@ class CheckIn(Base):
     mood = Column(String(80), default="")
     priorities = Column(Text, default="")
     expected_minutes = Column(Integer, default=0)
-    created_at = Column(DateTime(timezone=True), default=utcnow)
+    created_at = Column(NaiveUTCDateTime(), default=utcnow)
 
 
 class Commitment(Base):
@@ -252,9 +277,9 @@ class Commitment(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     couple_id = Column(Integer, ForeignKey("couples.id"), nullable=True)
     text = Column(Text, nullable=False)
-    deadline = Column(DateTime(timezone=True), nullable=True)
+    deadline = Column(NaiveUTCDateTime(), nullable=True)
     done = Column(Boolean, default=False)
-    created_at = Column(DateTime(timezone=True), default=utcnow)
+    created_at = Column(NaiveUTCDateTime(), default=utcnow)
 
 
 class UserAchievement(Base):
@@ -264,7 +289,7 @@ class UserAchievement(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     couple_id = Column(Integer, ForeignKey("couples.id"), nullable=True)
     achievement_key = Column(String(60), nullable=False)
-    awarded_at = Column(DateTime(timezone=True), default=utcnow)
+    awarded_at = Column(NaiveUTCDateTime(), default=utcnow)
 
 
 class PointsEvent(Base):
@@ -273,7 +298,7 @@ class PointsEvent(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     points = Column(Integer, nullable=False)
     reason = Column(String(200), default="")
-    created_at = Column(DateTime(timezone=True), default=utcnow)
+    created_at = Column(NaiveUTCDateTime(), default=utcnow)
 
 
 class PlantProgress(Base):
@@ -281,7 +306,7 @@ class PlantProgress(Base):
     id = Column(Integer, primary_key=True)
     couple_id = Column(Integer, ForeignKey("couples.id"), unique=True, nullable=False)
     energy = Column(Integer, default=0)
-    updated_at = Column(DateTime(timezone=True), default=utcnow)
+    updated_at = Column(NaiveUTCDateTime(), default=utcnow)
 
 
 class Challenge(Base):
@@ -292,7 +317,7 @@ class Challenge(Base):
     title = Column(String(200), nullable=False)
     target_minutes = Column(Integer, default=120)
     done = Column(Boolean, default=False)
-    created_at = Column(DateTime(timezone=True), default=utcnow)
+    created_at = Column(NaiveUTCDateTime(), default=utcnow)
 
 
 class PartnerQuiz(Base):
@@ -305,7 +330,7 @@ class PartnerQuiz(Base):
     questions = Column(Text, nullable=False, default="[]")  # JSON
     answers = Column(Text, default="")  # JSON, set when taken
     score = Column(Integer, nullable=True)
-    created_at = Column(DateTime(timezone=True), default=utcnow)
+    created_at = Column(NaiveUTCDateTime(), default=utcnow)
 
 
 class GeneratedQuiz(Base):
@@ -314,7 +339,7 @@ class GeneratedQuiz(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     title = Column(String(200), default="AI Quiz")
     content = Column(Text, default="")  # JSON questions
-    created_at = Column(DateTime(timezone=True), default=utcnow)
+    created_at = Column(NaiveUTCDateTime(), default=utcnow)
 
 
 class FlashcardDeck(Base):
@@ -323,7 +348,7 @@ class FlashcardDeck(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     title = Column(String(200), default="AI Flashcards")
     cards = Column(Text, default="[]")  # JSON [{front, back}]
-    created_at = Column(DateTime(timezone=True), default=utcnow)
+    created_at = Column(NaiveUTCDateTime(), default=utcnow)
 
 
 class Notification(Base):
@@ -332,4 +357,4 @@ class Notification(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     text = Column(Text, nullable=False)
     read = Column(Boolean, default=False)
-    created_at = Column(DateTime(timezone=True), default=utcnow)
+    created_at = Column(NaiveUTCDateTime(), default=utcnow)
