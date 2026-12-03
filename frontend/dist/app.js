@@ -519,50 +519,101 @@ async function vDashboard() {
     return `<div class="bar-row"><span class="bar-label">${esc(k)}</span><span class="bar-track"><div class="bar-fill" style="width:${Math.round(100 * v / max)}%"></div></span><span class="bar-val">${fmtHours(v)}</span></div>`;
   }).join("") || `<p class="muted small">No sessions yet — start one from the Study Tracker.</p>`;
   const heat = buildHeatmap(cal.days);
+  /* --- lively dashboard data --- */
+  const nowD = new Date();
+  const hr = nowD.getHours();
+  const greet = hr < 12 ? "Good morning" : hr < 17 ? "Good afternoon" : "Good evening";
+  const dateStr = nowD.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }).toUpperCase();
+  const mottos = ["Every small step brings you closer to your dreams.", "Two minds, one journey — keep growing together.", "Small progress every day adds up to big results.", "Discipline today, dreams tomorrow."];
+  const motto = mottos[Math.floor((nowD - new Date(nowD.getFullYear(), 0, 0)) / 86400000) % mottos.length];
+  const dow = (nowD.getDay() + 6) % 7; // Monday = 0
+  const monday = new Date(nowD); monday.setHours(0, 0, 0, 0); monday.setDate(nowD.getDate() - dow);
+  const weekSecs = [];
+  for (let i = 0; i < 7; i++) {
+    const dt = new Date(monday.getTime() + i * 86400000);
+    weekSecs.push(cal.days[dt.toISOString().slice(0, 10)] || 0);
+  }
+  const weekMax = Math.max(3600, ...weekSecs);
+  const weekBars = weekSecs.map((s, i) => `
+    <div class="wb ${i === dow ? "today" : ""}" style="--i:${i}">
+      <div class="wb-bar" style="--h:${Math.max(5, Math.round(100 * s / weekMax))}%" title="${fmtHours(s)}"></div>
+      <div class="wb-lab">${"MTWTFSS"[i]}</div>
+    </div>`).join("");
+  const stages = ["Seed", "Sprout", "Seedling", "Young plant", "Blooming", "Flourishing", "Garden"];
+  const stageIdx = Math.max(0, stages.indexOf(plant.stage));
+  const plantEmoji = ["🌰", "🌱", "🌿", "🪴", "🌸", "🌳", "🏡"][stageIdx] || "🌱";
+  const achPct = Math.round(100 * ach.catalogue.filter(a => a.unlocked).length / Math.max(1, ach.catalogue.length));
+  const myInit = esc((me.user.name || "?").trim().charAt(0).toUpperCase() || "?");
+  const paInit = d.partner ? esc((d.partner.user.name || "?").trim().charAt(0).toUpperCase() || "?") : "";
+  const upcomingRows = [
+    ...d.upcoming_exams.map(e => `<div class="list-row anim-row"><span>📝 ${esc(e.name)}</span><span class="badge">${e.days_left} days · ${e.syllabus_percent}% syllabus</span></div>`),
+    ...d.upcoming_tasks.map(t => `<div class="list-row anim-row"><span>✅ ${esc(t.title)}${t.shared ? " (shared)" : ""}</span><span class="badge">${esc(t.priority)}</span></div>`),
+  ].map((h, i) => h.replace("anim-row", `anim-row" style="--i:${i}`)).join("");
   shell(`
-  <h1>Dashboard</h1>
-  ${partnerBanner()}
+  <div class="greet">
+    <div class="greet-date">${dateStr}</div>
+    <h1 class="greet-title">${greet} ✨</h1>
+    <p class="greet-sub">${motto}</p>
+  </div>
+  ${d.partner ? `
+  <div class="card glasscard partner-card">
+    <span class="badge connected-badge"><span class="dot-live"></span>Connected</span>
+    <div class="together-chip">${icon("studydate", 14)}<span>Together</span></div>
+    <div class="avatars-duo">
+      <div class="avatar avatar-lg">${myInit}</div>
+      <div class="avatar avatar-lg av2">${paInit}</div>
+    </div>
+    <div class="partner-title">Two minds. One journey.</div>
+    <div class="small muted">Keep growing together</div>
+  </div>` : partnerBanner()}
   ${RING_DEFS}
-  <div class="bento">
-    <div class="bento-card span2 ring-flex">
-      ${ring(goalPct, goalPct + "%", "daily goal")}
-      <div>
-        <div class="stat-num">${fmtHours(d.mine.today_seconds)}</div>
-        <div class="stat-label">You today · goal ${d.daily_goal_minutes} min</div>
-        <div class="small muted" style="margin-top:8px">${fmtHours(d.mine.week_seconds)} this week · ${fmtHours(d.mine.month_seconds)} this month<br>${d.mine.session_count} sessions total</div>
+  <div class="tiles">
+    <div class="card tile">
+      <div class="ring-flex">${ring(goalPct, goalPct + "%", "of goal", 62)}
+        <div><div class="tile-num">${fmtHours(d.mine.today_seconds)}</div>
+        <div class="tile-label">Study time today</div>
+        <div class="tile-sub">${goalPct}% of daily goal · ${fmtHours(d.mine.month_seconds)} this month</div></div>
       </div>
     </div>
-    <div class="bento-card ring-flex">
-      ${ring(Math.min(100, d.mine.streak_days / 30 * 100), d.mine.streak_days + "", "day streak", 76)}
-      <div>
-        <div class="stat-num" style="font-size:22px">Keep it burning</div>
-        <div class="stat-label">30-day streak ring</div>
-      </div>
+    <div class="card tile">
+      <div class="icon-chip chip-pink">${icon("flame", 18)}</div>
+      <div class="tile-num">${d.mine.streak_days} days</div>
+      <div class="tile-label">Current streak</div>
+      <div class="tile-sub" style="color:var(--accent2)">${d.mine.streak_days > 0 ? "Keep it alive!" : "Start your streak today"}</div>
     </div>
-    ${d.partner ? `<div class="bento-card"><div class="stat-num">${fmtHours(d.partner.today_seconds)}</div><div class="stat-label">${esc(d.partner.user.name)} today</div>
-      <div class="small muted" style="margin-top:8px">🔥 ${d.partner.streak_days}-day streak · ${fmtHours(d.partner.total_seconds)} all time</div></div>
-    <div class="bento-card"><div class="stat-num">${fmtHours(d.combined.total_seconds)}</div><div class="stat-label">Combined together</div>
-      <div class="small muted" style="margin-top:8px">${fmtHours(d.combined.week_seconds)} this week · ${d.combined.session_count} sessions</div></div>` :
-    `<div class="bento-card span2"><div class="stat-num">—</div><div class="stat-label">Partner</div><div class="small muted">Connect with your partner to see combined progress.</div></div>`}
-    <div class="bento-card span2 ring-flex">
-      ${ring(Math.round(100 * ach.catalogue.filter(a => a.unlocked).length / Math.max(1, ach.catalogue.length)), ach.catalogue.filter(a => a.unlocked).length + "/" + ach.catalogue.length, "achievements", 76)}
-      <div>
-        <div class="stat-num" style="font-size:24px">${plant.stage.split(" ")[0] === "Seed" && !plant.connected ? "🌰" : ["🌰","🌱","🌿","🪴","🌸","🌳","🏡"][["Seed","Sprout","Seedling","Young plant","Blooming","Flourishing","Garden"].indexOf(plant.stage)] || "🌱"} ${plant.energy} energy</div>
-        <div class="stat-label">Shared plant — ${esc(plant.stage)}</div>
-        <div class="small muted" style="margin-top:6px">⭐ ${ach.points} points earned together</div>
-      </div>
+    <div class="card tile">
+      <div class="icon-chip">${icon("sharedvault", 18)}</div>
+      <div class="tile-num">${fmtHours(d.partner ? d.combined.week_seconds : d.mine.week_seconds)}</div>
+      <div class="tile-label">${d.partner ? "Together this week" : "Your week"}</div>
+      <div class="tile-sub muted">${d.partner ? `${fmtHours(d.combined.total_seconds)} all time · ${d.combined.session_count} sessions` : `${d.mine.session_count} sessions total`}</div>
     </div>
+    <div class="card tile">
+      <div class="icon-chip chip-green">${icon("journey", 18)}</div>
+      <div class="tile-num">Level ${stageIdx + 1} ${plantEmoji}</div>
+      <div class="tile-label">Shared garden — ${esc(plant.stage)}</div>
+      <div class="tile-sub muted">${plant.energy} energy · ⭐ ${ach.points} pts · ${ach.catalogue.filter(a => a.unlocked).length}/${ach.catalogue.length} achievements (${achPct}%)</div>
+    </div>
+  </div>
+  <div class="card glasscard">
+    <div class="row" style="justify-content:space-between"><h3 style="margin:0">Your weekly progress</h3><span class="small" style="color:var(--accent);font-weight:700">This week</span></div>
+    <div class="weekbars">${weekBars}</div>
+  </div>
+  <div class="card glasscard journey">
+    <h3 style="margin-top:0">Continue your journey</h3>
+    <div class="row" style="justify-content:space-between"><span class="small muted">Today's study goal</span><b>${Math.round(d.mine.today_seconds / 60)} / ${d.daily_goal_minutes} min</b></div>
+    <div class="goalbar"><div style="--w:${goalPct}%"></div></div>
+    <button class="cta-big" data-nav="${d.partner ? "studydate" : "tracker"}">▶ ${d.partner ? "Start studying together" : "Start studying"}</button>
   </div>
   <div class="card"><h3 style="margin-top:0">Your subjects</h3>${subjectBars}</div>
   <div class="card"><h3 style="margin-top:0">Last 26 weeks</h3><div class="heatmap">${heat}</div>
     <p class="small muted">Every square is a day. Keep the chain going — together.</p></div>
   <div class="grid">
     <div class="card"><h3 style="margin-top:0">Recent sessions</h3>
-      ${d.mine.recent_sessions.map(s => `<div class="list-row"><span>${esc(s.subject_name || "Study")} · ${esc(s.session_type)}</span><span class="muted small">${fmtHMS(s.duration_seconds)}</span></div>`).join("") || `<p class="muted small">None yet.</p>`}</div>
+      <div class="anim-list">
+      ${d.mine.recent_sessions.map((s, i) => `<div class="list-row anim-row" style="--i:${i}"><span>${esc(s.subject_name || "Study")} · ${esc(s.session_type)}</span><span class="muted small">${fmtHMS(s.duration_seconds)}</span></div>`).join("") || `<p class="muted small">None yet.</p>`}
+      </div></div>
     <div class="card"><h3 style="margin-top:0">Coming up</h3>
-      ${d.upcoming_exams.map(e => `<div class="list-row"><span>📝 ${esc(e.name)}</span><span class="badge">${e.days_left} days · ${e.syllabus_percent}% syllabus</span></div>`).join("")}
-      ${d.upcoming_tasks.map(t => `<div class="list-row"><span>✅ ${esc(t.title)}${t.shared ? " (shared)" : ""}</span><span class="badge">${esc(t.priority)}</span></div>`).join("")}
-      ${(!d.upcoming_exams.length && !d.upcoming_tasks.length) ? `<p class="muted small">No exams or tasks yet — add them in Tasks & Planner.</p>` : ""}</div>
+      <div class="anim-list">${upcomingRows || `<p class="muted small">No exams or tasks yet — add them in Tasks & Planner.</p>`}</div></div>
   </div>`);
   wirePartnerBanner();
 }
