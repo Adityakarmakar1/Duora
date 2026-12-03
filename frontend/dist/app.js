@@ -82,7 +82,8 @@ function renderAuth(mode = "login") {
   app.innerHTML = `
   <div class="cursor-glow" id="cursor-glow"></div>
   <div class="auth-page">
-    <div class="auth-left">
+    <div class="auth-left" id="auth-left">
+      <canvas class="auth-grid" id="auth-grid"></canvas>
       <div class="auth-brand">DUORA</div>
       <div class="muted small" style="margin-bottom:34px">Two Minds. One Journey. Endless Growth.</div>
       <h1 class="auth-title">${mode === "login" ? "Welcome back!" : "Join Duora!"}</h1>
@@ -157,6 +158,7 @@ function renderAuth(mode = "login") {
   const fl = $("#forgot-link");
   if (fl) fl.onclick = (e) => { e.preventDefault(); toast("Password reset by email isn't available yet — it's on the roadmap."); };
   initAuthFx();
+  initCursorGrid();
   $("#auth-switch").onclick = (e) => { e.preventDefault(); renderAuth(mode === "login" ? "register" : "login"); };
   fetch("/api/auth/providers").then(r => r.json()).then(pv => {
     if (!pv.google) {
@@ -223,6 +225,93 @@ function initAuthFx() {
       cta.addEventListener("mouseleave", () => { cta.style.translate = ""; });
     }
   } catch (_) { /* motion is decorative only */ }
+}
+
+/* Cursor Grid (React Bits effect, vanilla port): a crisp grid behind the
+   auth form whose cells light up around the cursor, fade out slowly, and
+   pulse outward on click. Decorative only; pointer-fine + motion-safe. */
+function initCursorGrid() {
+  try {
+    const canvas = document.getElementById("auth-grid");
+    const host = document.getElementById("auth-left");
+    if (!canvas || !host) return;
+    if (!window.matchMedia("(pointer: fine)").matches) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const ctx = canvas.getContext("2d");
+    const CELL = 46, RADIUS = 118;
+    let W = 0, H = 0, cols = 0, rows = 0, cells = new Map(), pulses = [];
+    let mx = -9999, my = -9999;
+    const key = (c, r) => c + "," + r;
+    function size() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      W = host.clientWidth; H = host.clientHeight;
+      canvas.width = W * dpr; canvas.height = H * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      cols = Math.ceil(W / CELL); rows = Math.ceil(H / CELL);
+    }
+    size();
+    addEventListener("resize", size);
+    host.addEventListener("mousemove", (e) => {
+      const b = host.getBoundingClientRect();
+      mx = e.clientX - b.left; my = e.clientY - b.top;
+      const c0 = Math.floor((mx - RADIUS) / CELL), c1 = Math.floor((mx + RADIUS) / CELL);
+      const r0 = Math.floor((my - RADIUS) / CELL), r1 = Math.floor((my + RADIUS) / CELL);
+      for (let c = c0; c <= c1; c++) for (let r = r0; r <= r1; r++) {
+        if (c < 0 || r < 0 || c >= cols || r >= rows) continue;
+        const cx = c * CELL + CELL / 2, cy = r * CELL + CELL / 2;
+        const d = Math.hypot(cx - mx, cy - my);
+        if (d < RADIUS) {
+          const v = Math.pow(1 - d / RADIUS, 1.6);
+          const k = key(c, r);
+          if (v > (cells.get(k) || 0)) cells.set(k, v);
+        }
+      }
+    });
+    host.addEventListener("mouseleave", () => { mx = my = -9999; });
+    host.addEventListener("mousedown", (e) => {
+      const b = host.getBoundingClientRect();
+      pulses.push({ x: e.clientX - b.left, y: e.clientY - b.top, t: performance.now() });
+    });
+    function frame(now) {
+      if (!document.getElementById("auth-grid")) return; // page changed; stop
+      ctx.clearRect(0, 0, W, H);
+      ctx.strokeStyle = "rgba(140,130,190,0.10)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let c = 0; c <= cols; c++) { ctx.moveTo(c * CELL + .5, 0); ctx.lineTo(c * CELL + .5, H); }
+      for (let r = 0; r <= rows; r++) { ctx.moveTo(0, r * CELL + .5); ctx.lineTo(W, r * CELL + .5); }
+      ctx.stroke();
+      // click pulses: expanding ring boosts cells it passes over
+      pulses = pulses.filter((p) => now - p.t < 650);
+      for (const p of pulses) {
+        const age = (now - p.t) / 650, rad = age * 280;
+        const c0 = Math.floor((p.x - rad - 30) / CELL), c1 = Math.floor((p.x + rad + 30) / CELL);
+        const r0 = Math.floor((p.y - rad - 30) / CELL), r1 = Math.floor((p.y + rad + 30) / CELL);
+        for (let c = c0; c <= c1; c++) for (let r = r0; r <= r1; r++) {
+          if (c < 0 || r < 0 || c >= cols || r >= rows) continue;
+          const cx = c * CELL + CELL / 2, cy = r * CELL + CELL / 2;
+          const d = Math.hypot(cx - p.x, cy - p.y);
+          const band = Math.max(0, 1 - Math.abs(d - rad) / 34) * (1 - age);
+          if (band > 0.02) { const k = key(c, r); if (band > (cells.get(k) || 0)) cells.set(k, band); }
+        }
+      }
+      for (const [k, v] of cells) {
+        const [c, r] = k.split(",").map(Number);
+        const x = c * CELL, y = r * CELL;
+        const rr = 9;
+        ctx.beginPath();
+        ctx.roundRect(x + 2, y + 2, CELL - 4, CELL - 4, rr);
+        // violet at low intensity -> pink at full, like the theme gradient
+        const red = Math.round(139 + (240 - 139) * v), grn = Math.round(117 + (166 - 117) * v), blu = Math.round(219 + (202 - 219) * v);
+        ctx.fillStyle = `rgba(${red},${grn},${blu},${(v * 0.5).toFixed(3)})`;
+        ctx.fill();
+        const nv = v * 0.93;
+        if (nv < 0.015) cells.delete(k); else cells.set(k, nv);
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  } catch (_) { /* decorative only */ }
 }
 
 /* ------------------------------------------------------------ shell */
