@@ -539,27 +539,42 @@ function initWheel() {
   const track = document.getElementById("wheel-track");
   if (!track || track.dataset.wired) { centerWheelItem(view, false); return; }
   track.dataset.wired = "1";
-  ["pointerdown", "touchstart", "wheel"].forEach((ev) => track.addEventListener(ev, () => { wheelUser = true; }, { passive: true }));
+  let armed = false;          // true only while the user is actually spinning the wheel
+  let lastCenter = view;      // nav of the item currently sitting in front
+  let centerTimer = null, snapTimer = null;
+  const nearestNav = () => {
+    const mid = track.scrollLeft + track.clientWidth / 2;
+    let best = null, bd = 1e9;
+    track.querySelectorAll(".wheel-item").forEach((it) => {
+      const dd = Math.abs(it.offsetLeft + it.offsetWidth / 2 - mid);
+      if (dd < bd) { bd = dd; best = it; }
+    });
+    return best ? best.dataset.nav : null;
+  };
+  ["pointerdown", "touchstart", "wheel"].forEach((ev) =>
+    track.addEventListener(ev, () => { armed = true; }, { passive: true }));
   track.addEventListener("scroll", () => {
     cancelAnimationFrame(wheelRaf); wheelRaf = requestAnimationFrame(paintWheel);
-    clearTimeout(wheelTimer);
-    wheelTimer = setTimeout(() => {
-      if (!wheelUser) return;
-      const mid = track.scrollLeft + track.clientWidth / 2;
-      let best = null, bd = 1e9;
-      track.querySelectorAll(".wheel-item").forEach((it) => {
-        const dd = Math.abs(it.offsetLeft + it.offsetWidth / 2 - mid);
-        if (dd < bd) { bd = dd; best = it; }
-      });
-      if (best) {
-        centerWheelItem(best.dataset.nav, true);
-        if (best.dataset.nav !== view) setTimeout(() => { if (wheelUser) navigateTo(best.dataset.nav); }, 180);
-      }
-      wheelUser = false;
-    }, 170);
+    const nav = nearestNav();
+    if (nav && nav !== lastCenter) {
+      lastCenter = nav;
+      // The moment a new item sits in front, switch to it — no tap needed.
+      // A breath of 100ms so a fast flick passing over an item doesn't
+      // thrash renders, but a deliberate spin feels instant.
+      clearTimeout(centerTimer);
+      centerTimer = setTimeout(() => {
+        if (armed && lastCenter !== view) {
+          armed = false; // programmatic centring after this must not retrigger
+          navigateTo(lastCenter);
+        }
+      }, 100);
+    }
+    // Snap the wheel neatly onto the front item once scrolling stops.
+    clearTimeout(snapTimer);
+    snapTimer = setTimeout(() => { if (lastCenter) centerWheelItem(lastCenter, true); }, 210);
   }, { passive: true });
   track.querySelectorAll(".wheel-item").forEach((it) => {
-    it.addEventListener("click", (e) => { e.preventDefault(); wheelUser = false; centerWheelItem(it.dataset.nav, true); navigateTo(it.dataset.nav); });
+    it.addEventListener("click", (e) => { e.preventDefault(); armed = false; lastCenter = it.dataset.nav; centerWheelItem(it.dataset.nav, true); navigateTo(it.dataset.nav); });
   });
   centerWheelItem(view, false);
 }
