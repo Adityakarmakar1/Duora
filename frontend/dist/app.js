@@ -16,7 +16,9 @@ function toast(msg) {
   setTimeout(() => (t.hidden = true), 3200);
 }
 
-async function api(path, opts = {}) {
+const _apiCache = new Map(); // path -> {data, t}
+const _apiNoCache = (path) => path.includes("/chat") || path.includes("/sessions/active") || path.includes("/rooms/") && path.includes("/token");
+async function _fetchApi(path, opts = {}) {
   const res = await fetch(path, {
     ...opts,
     headers: {
@@ -32,6 +34,24 @@ async function api(path, opts = {}) {
     const msg = (data && data.detail) || `Request failed (${res.status})`;
     throw new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
   }
+  return data;
+}
+
+async function api(path, opts = {}) {
+  const method = (opts.method || "GET").toUpperCase();
+  const isGet = method === "GET" && !opts.body;
+  if (!isGet) { _apiCache.clear(); return _fetchApi(path, opts); }
+  if (_apiNoCache(path)) return _fetchApi(path, opts);
+  const hit = _apiCache.get(path);
+  if (hit) {
+    if (Date.now() - hit.t > 20000) {
+      // stale-while-revalidate: serve instantly, refresh in background
+      _fetchApi(path, opts).then((d) => _apiCache.set(path, { data: d, t: Date.now() })).catch(() => {});
+    }
+    return hit.data;
+  }
+  const data = await _fetchApi(path, opts);
+  _apiCache.set(path, { data, t: Date.now() });
   return data;
 }
 
@@ -369,9 +389,210 @@ const NAV = [
 ];
 const MOBILE_NAV = [["dashboard", "Home"], ["tracker", "Timer"], ["studydate", "Study Date"], ["vault", "Vault"]];
 
+
+/* ------------------------------------------------ seamless shell, Glide Select, Option Wheel */
+let shellBuilt = false;
+const viewCache = {}; // view -> last rendered HTML, shown instantly on revisit
+let renderSeq = 0;
+
+function navigateTo(v) {
+  if (v === view) { centerWheelItem(v, true); return; }
+  view = v;
+  render();
+}
+
+/* Glide Select (React Bits micro-interaction, vanilla port):
+   every native <select> becomes a chip whose menu pops from its corner,
+   with a highlight that glides between rows. The native select stays in
+   the DOM (hidden) so all existing .value reads and change handlers work. */
+function closeAllGlide(except) {
+  document.querySelectorAll(".glide-select.open").forEach((w) => { if (w !== except) w.classList.remove("open"); });
+}
+function glideMoveHighlight(menu, opt) {
+  const hl = menu.querySelector(".glide-highlight");
+  if (!hl || !opt) return;
+  hl.style.transform = `translateY(${opt.offsetTop}px)`;
+  hl.style.height = opt.offsetHeight + "px";
+  hl.style.opacity = "1";
+}
+function enhanceGlideSelects(root = document) {
+  root.querySelectorAll("select").forEach((sel) => {
+    if (sel.dataset.glideDone) return;
+    sel.dataset.glideDone = "1";
+    const wrap = document.createElement("div");
+    wrap.className = "glide-select";
+    if (sel.style && sel.style.width) wrap.style.width = sel.style.width;
+    if (sel.id) wrap.dataset.forId = sel.id;
+    const btn = document.createElement("button");
+    btn.type = "button"; btn.className = "glide-btn";
+    const menu = document.createElement("div");
+    menu.className = "glide-menu";
+    menu.innerHTML = `<div class="glide-highlight"></div>` + [...sel.options].map((o, i) =>
+      `<div class="glide-opt ${i === sel.selectedIndex ? "sel" : ""}" data-i="${i}" role="option">${esc(o.textContent)}</div>`).join("");
+    const syncBtn = () => {
+      const o = sel.options[sel.selectedIndex];
+      btn.innerHTML = `<span class="glide-label">${esc(o ? o.textContent : "")}</span><span class="glide-chev">${icon("chevron", 14)}</span>`;
+    };
+    syncBtn();
+    sel.parentNode.insertBefore(wrap, sel);
+    wrap.appendChild(btn); wrap.appendChild(menu); wrap.appendChild(sel);
+    sel.classList.add("glide-native");
+    const open = () => {
+      closeAllGlide(wrap); wrap.classList.add("open");
+      const cur = menu.querySelector(".glide-opt.sel") || menu.querySelector(".glide-opt");
+      requestAnimationFrame(() => glideMoveHighlight(menu, cur));
+    };
+    const close = () => wrap.classList.remove("open");
+    btn.onclick = (e) => { e.stopPropagation(); wrap.classList.contains("open") ? close() : open(); };
+    menu.querySelectorAll(".glide-opt").forEach((opt) => {
+      opt.onmouseenter = () => glideMoveHighlight(menu, opt);
+      opt.onclick = (e) => {
+        e.stopPropagation();
+        const i = Number(opt.dataset.i);
+        if (sel.selectedIndex !== i) {
+          sel.selectedIndex = i;
+          sel.dispatchEvent(new Event("change", { bubbles: true }));
+          sel.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        menu.querySelectorAll(".glide-opt").forEach((x) => x.classList.toggle("sel", x === opt));
+        syncBtn(); glideMoveHighlight(menu, opt);
+        setTimeout(close, 90);
+      };
+    });
+    sel.addEventListener("change", syncBtn);
+    btn.onkeydown = (e) => {
+      if (e.key === "Escape") close();
+      if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") {
+        e.preventDefault(); open();
+        let i = sel.selectedIndex;
+        if (e.key === "ArrowDown") i = Math.min(sel.options.length - 1, i + 1);
+        const opt = menu.querySelectorAll(".glide-opt")[i];
+        if (opt && e.key === "ArrowDown") { sel.selectedIndex = i; sel.dispatchEvent(new Event("change", { bubbles: true })); menu.querySelectorAll(".glide-opt").forEach((x, xi) => x.classList.toggle("sel", xi === i)); syncBtn(); glideMoveHighlight(menu, opt); }
+      }
+    };
+  });
+  if (!window.__glideDocWired) {
+    window.__glideDocWired = true;
+    document.addEventListener("click", () => closeAllGlide(null));
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeAllGlide(null); });
+  }
+}
+
+/* Glide highlight for segmented option groups (tabs / pills):
+   one gradient pill glides behind whichever option is active. */
+function enhanceGlideGroups() {
+  const groups = [];
+  document.querySelectorAll(".qa-tabs, .sched-tabs").forEach((g) => groups.push([g, ".on"]));
+  document.querySelectorAll(".pill-type").forEach((pill) => {
+    const host = pill.parentElement;
+    if (host && !host.dataset.glideHost) { host.dataset.glideHost = "1"; host.classList.add("glide-host"); groups.push([host, ".pill-type.on"]); }
+  });
+  groups.forEach(([g]) => {
+    if (!g.querySelector(".glide-bg")) {
+      const bg = document.createElement("span"); bg.className = "glide-bg"; g.prepend(bg);
+    }
+    const active = g.querySelector(".qa-tab.on, .sched-tab.on, .pill-type.on");
+    const bg = g.querySelector(".glide-bg");
+    if (!bg || !active) { if (bg) bg.style.opacity = "0"; return; }
+    const gr = g.getBoundingClientRect(), ar = active.getBoundingClientRect();
+    bg.style.opacity = "1";
+    bg.style.width = ar.width + "px"; bg.style.height = ar.height + "px";
+    bg.style.transform = `translate(${ar.left - gr.left + (g.scrollLeft || 0) - (parseFloat(getComputedStyle(g).borderLeftWidth) || 0)}px, ${ar.top - gr.top}px)`;
+  });
+  if (!window.__glideGroupWired) {
+    window.__glideGroupWired = true;
+    document.addEventListener("click", () => setTimeout(enhanceGlideGroups, 30));
+    addEventListener("resize", () => enhanceGlideGroups());
+  }
+}
+
+/* Horizontal Option Wheel (React Bits, adapted from vertical/side to a
+   horizontal scroll wheel for the bottom menu): items curve and tilt
+   away from the centre; the centred item is the selected screen. */
+let wheelUser = false, wheelTimer = null, wheelRaf = 0;
+function paintWheel() {
+  const track = document.getElementById("wheel-track");
+  if (!track) return;
+  const mid = track.scrollLeft + track.clientWidth / 2;
+  track.querySelectorAll(".wheel-item").forEach((it) => {
+    const c = it.offsetLeft + it.offsetWidth / 2;
+    const d = (c - mid) / 72; // distance in item units
+    const ad = Math.min(Math.abs(d), 2.6);
+    const scale = Math.max(0.72, 1 - ad * 0.13);
+    const rot = Math.max(-52, Math.min(52, d * -26));
+    const y = ad * ad * 5.5;
+    it.style.transform = `perspective(520px) rotateY(${rot}deg) translateY(${y}px) scale(${scale})`;
+    it.style.opacity = String(Math.max(0.38, 1 - ad * 0.26));
+    it.classList.toggle("centered", Math.abs(d) < 0.5);
+  });
+}
+function centerWheelItem(v, smooth) {
+  const track = document.getElementById("wheel-track");
+  if (!track) return;
+  const it = track.querySelector(`.wheel-item[data-nav="${v}"]`) || track.querySelector(".wheel-item.active");
+  if (!it) return;
+  const left = it.offsetLeft + it.offsetWidth / 2 - track.clientWidth / 2;
+  track.scrollTo({ left, behavior: smooth ? "smooth" : "auto" });
+  requestAnimationFrame(paintWheel);
+}
+function initWheel() {
+  const track = document.getElementById("wheel-track");
+  if (!track || track.dataset.wired) { centerWheelItem(view, false); return; }
+  track.dataset.wired = "1";
+  ["pointerdown", "touchstart", "wheel"].forEach((ev) => track.addEventListener(ev, () => { wheelUser = true; }, { passive: true }));
+  track.addEventListener("scroll", () => {
+    cancelAnimationFrame(wheelRaf); wheelRaf = requestAnimationFrame(paintWheel);
+    clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(() => {
+      if (!wheelUser) return;
+      const mid = track.scrollLeft + track.clientWidth / 2;
+      let best = null, bd = 1e9;
+      track.querySelectorAll(".wheel-item").forEach((it) => {
+        const dd = Math.abs(it.offsetLeft + it.offsetWidth / 2 - mid);
+        if (dd < bd) { bd = dd; best = it; }
+      });
+      if (best) {
+        centerWheelItem(best.dataset.nav, true);
+        if (best.dataset.nav !== view) setTimeout(() => { if (wheelUser) navigateTo(best.dataset.nav); }, 180);
+      }
+      wheelUser = false;
+    }, 170);
+  }, { passive: true });
+  track.querySelectorAll(".wheel-item").forEach((it) => {
+    it.addEventListener("click", (e) => { e.preventDefault(); wheelUser = false; centerWheelItem(it.dataset.nav, true); navigateTo(it.dataset.nav); });
+  });
+  centerWheelItem(view, false);
+}
+
+function postRenderFx() {
+  enhanceGlideSelects();
+  requestAnimationFrame(() => { enhanceGlideGroups(); paintWheel(); });
+}
+
 function shell(mainHtml) {
+  const isLoading = mainHtml.includes("Loading…") || mainHtml.includes("Loading room");
+  if (isLoading && viewCache[view]) {
+    mainHtml = viewCache[view]; // revisit: show last screen instantly, refresh lands when ready
+  } else if (!isLoading) {
+    viewCache[view] = mainHtml;
+  }
   const light = document.documentElement.dataset.theme === "light";
   const initial = esc((me.user.name || "?").trim().charAt(0).toUpperCase() || "?");
+  const existing = document.querySelector(".layout");
+  if (shellBuilt && existing) {
+    document.querySelectorAll(".sidenav .navitem").forEach((el) => el.classList.toggle("active", el.dataset.nav === view));
+    document.querySelectorAll(".wheel-item").forEach((el) => el.classList.toggle("active", el.dataset.nav === view));
+    document.querySelectorAll(".sheet-tile").forEach((el) => el.classList.toggle("active", el.dataset.nav === view));
+    const root = document.getElementById("view-root");
+    if (root) {
+      root.innerHTML = mainHtml;
+      root.classList.remove("view-enter"); void root.offsetWidth; root.classList.add("view-enter");
+      root.querySelectorAll("[data-nav]").forEach((el) => { el.onclick = () => navigateTo(el.dataset.nav); });
+    }
+    postRenderFx();
+    centerWheelItem(view, true);
+    return;
+  }
   app.innerHTML = `
   <div class="layout">
     <aside class="sidebar glass">
@@ -398,11 +619,13 @@ function shell(mainHtml) {
           <button class="avatar avatar-btn" id="mt-avatar" title="Menu">${initial}</button>
         </div>
       </header>
-      ${mainHtml}
+      <div id="view-root" class="view-enter">${mainHtml}</div>
     </main>
-    <nav class="bottomnav glass">
-      ${MOBILE_NAV.map(([v, label]) => `<a data-nav="${v}" class="${view === v ? "active" : ""}">${icon(v, 21)}<span>${label}</span></a>`).join("")}
-      <a id="more-btn" class="${["calendar","sharedvault","tasks","goals","analytics","ai","journey","notifications","settings"].includes(view) ? "active" : ""}">${icon("more", 21)}<span>More</span></a>
+    <nav class="bottomnav glass wheel-nav" aria-label="Screens">
+      <div class="wheel-track" id="wheel-track">
+        ${NAV.map(([v, label]) => `<a class="wheel-item ${view === v ? "active" : ""}" data-nav="${v}">${icon(v, 22)}<span>${label.replace(" & Challenges", "").replace("Tasks & ", "").replace("Study ", "").replace(" & Planner", "")}</span></a>`).join("")}
+      </div>
+      <div class="wheel-pointer"></div>
     </nav>
     <div class="sheet-backdrop" id="sheet-backdrop"></div>
     <div class="sheet glass" id="more-sheet" aria-hidden="true">
@@ -424,17 +647,17 @@ function shell(mainHtml) {
       </div>
     </div>
   </div>`;
-  document.querySelectorAll("[data-nav]").forEach((el) => {
-    el.onclick = () => { view = el.dataset.nav; render(); };
+  shellBuilt = true;
+  document.querySelectorAll("[data-nav]:not(.wheel-item)").forEach((el) => {
+    el.onclick = () => navigateTo(el.dataset.nav);
   });
   const sheet = $("#more-sheet"), backdrop = $("#sheet-backdrop");
   const openSheet = () => { sheet.classList.add("open"); backdrop.classList.add("open"); sheet.setAttribute("aria-hidden", "false"); };
   const closeSheet = () => { sheet.classList.remove("open"); backdrop.classList.remove("open"); sheet.setAttribute("aria-hidden", "true"); };
-  $("#more-btn").onclick = openSheet;
   const av = $("#mt-avatar"); if (av) av.onclick = openSheet;
   $("#sheet-close").onclick = closeSheet;
   backdrop.onclick = closeSheet;
-  const doLogout = () => { token = ""; localStorage.removeItem("duora_token"); me = null; renderAuth(); };
+  const doLogout = () => { token = ""; localStorage.removeItem("duora_token"); me = null; shellBuilt = false; Object.keys(viewCache).forEach(k => delete viewCache[k]); _apiCache.clear(); renderAuth(); };
   const doTheme = async () => {
     const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
     document.documentElement.dataset.theme = next;
@@ -447,6 +670,14 @@ function shell(mainHtml) {
   $("#theme-btn").onclick = doTheme;
   $("#theme-btn-m").onclick = doTheme;
   wireSpotlight();
+  initWheel();
+  postRenderFx();
+  // Warm the cache for the main screens so switching feels instant.
+  if (!window.__prefetched) {
+    window.__prefetched = true;
+    const warm = () => ["/api/dashboard", "/api/calendar", "/api/subjects", "/api/sessions", "/api/tasks", "/api/exams", "/api/rooms", "/api/plant"].forEach((u) => api(u).catch(() => {}));
+    if (window.requestIdleCallback) requestIdleCallback(warm, { timeout: 2500 }); else setTimeout(warm, 1200);
+  }
 }
 
 /* Magic-Bento style edge light: cards remember the pointer position and
