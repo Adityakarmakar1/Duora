@@ -406,7 +406,10 @@ function navigateTo(v) {
    with a highlight that glides between rows. The native select stays in
    the DOM (hidden) so all existing .value reads and change handlers work. */
 function closeAllGlide(except) {
-  document.querySelectorAll(".glide-select.open").forEach((w) => { if (w !== except) w.classList.remove("open"); });
+  document.querySelectorAll(".glide-select.open").forEach((w) => {
+    if (w === except) return;
+    if (w._glideClose) w._glideClose(); else w.classList.remove("open");
+  });
 }
 function glideMoveHighlight(menu, opt) {
   const hl = menu.querySelector(".glide-highlight");
@@ -437,12 +440,39 @@ function enhanceGlideSelects(root = document) {
     sel.parentNode.insertBefore(wrap, sel);
     wrap.appendChild(btn); wrap.appendChild(menu); wrap.appendChild(sel);
     sel.classList.add("glide-native");
-    const open = () => {
-      closeAllGlide(wrap); wrap.classList.add("open");
-      const cur = menu.querySelector(".glide-opt.sel") || menu.querySelector(".glide-opt");
-      requestAnimationFrame(() => glideMoveHighlight(menu, cur));
+    const close = () => {
+      wrap.classList.remove("open");
+      menu.classList.remove("open", "portal", "from-top", "from-bottom");
+      if (menu.parentElement === document.body) wrap.insertBefore(menu, sel);
+      menu.style.left = menu.style.top = menu.style.bottom = menu.style.width = "";
     };
-    const close = () => wrap.classList.remove("open");
+    wrap._glideClose = close;
+    const open = () => {
+      closeAllGlide(wrap);
+      document.body.appendChild(menu); // portal: overlays everything, never clipped by a card
+      menu.classList.add("portal");
+      const r = btn.getBoundingClientRect();
+      const mw = Math.max(r.width, 176);
+      menu.style.width = Math.min(mw, innerWidth - 16) + "px";
+      menu.style.left = Math.max(8, Math.min(r.right - mw, innerWidth - mw - 8)) + "px";
+      const estH = Math.min(menu.scrollHeight || 200, 264);
+      if (innerHeight - r.bottom >= estH + 12 || innerHeight - r.bottom >= r.top) {
+        menu.style.top = (r.bottom + 6) + "px"; menu.style.bottom = "auto";
+        menu.classList.add("from-top");
+      } else {
+        menu.style.top = "auto"; menu.style.bottom = (innerHeight - r.top + 6) + "px";
+        menu.classList.add("from-bottom");
+      }
+      wrap.classList.add("open");
+      requestAnimationFrame(() => {
+        menu.classList.add("open");
+        const cur = menu.querySelector(".glide-opt.sel") || menu.querySelector(".glide-opt");
+        glideMoveHighlight(menu, cur);
+        const hl = menu.querySelector(".glide-highlight");
+        if (hl && cur) menu.scrollTop = Math.max(0, cur.offsetTop - 60);
+      });
+    };
+    menu.addEventListener("click", (e) => e.stopPropagation());
     btn.onclick = (e) => { e.stopPropagation(); wrap.classList.contains("open") ? close() : open(); };
     menu.querySelectorAll(".glide-opt").forEach((opt) => {
       opt.onmouseenter = () => glideMoveHighlight(menu, opt);
@@ -475,6 +505,10 @@ function enhanceGlideSelects(root = document) {
     window.__glideDocWired = true;
     document.addEventListener("click", () => closeAllGlide(null));
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeAllGlide(null); });
+    document.addEventListener("scroll", (e) => {
+      if (!e.target.closest || !e.target.closest(".glide-menu")) closeAllGlide(null);
+    }, true);
+    addEventListener("resize", () => closeAllGlide(null));
   }
 }
 
@@ -482,7 +516,7 @@ function enhanceGlideSelects(root = document) {
    one gradient pill glides behind whichever option is active. */
 function enhanceGlideGroups() {
   const groups = [];
-  document.querySelectorAll(".qa-tabs, .sched-tabs").forEach((g) => groups.push([g, ".on"]));
+  document.querySelectorAll(".qa-tabs, .sched-tabs, .sheet-grid, .sidenav").forEach((g) => groups.push([g, ".on"]));
   document.querySelectorAll(".pill-type").forEach((pill) => {
     const host = pill.parentElement;
     if (host && !host.dataset.glideHost) { host.dataset.glideHost = "1"; host.classList.add("glide-host"); groups.push([host, ".pill-type.on"]); }
@@ -491,13 +525,13 @@ function enhanceGlideGroups() {
     if (!g.querySelector(".glide-bg")) {
       const bg = document.createElement("span"); bg.className = "glide-bg"; g.prepend(bg);
     }
-    const active = g.querySelector(".qa-tab.on, .sched-tab.on, .pill-type.on");
+    const active = g.querySelector(".qa-tab.on, .sched-tab.on, .pill-type.on, .sheet-tile.active, .navitem.active");
     const bg = g.querySelector(".glide-bg");
     if (!bg || !active) { if (bg) bg.style.opacity = "0"; return; }
     const gr = g.getBoundingClientRect(), ar = active.getBoundingClientRect();
     bg.style.opacity = "1";
     bg.style.width = ar.width + "px"; bg.style.height = ar.height + "px";
-    bg.style.transform = `translate(${ar.left - gr.left + (g.scrollLeft || 0) - (parseFloat(getComputedStyle(g).borderLeftWidth) || 0)}px, ${ar.top - gr.top}px)`;
+    bg.style.transform = `translate(${ar.left - gr.left + (g.scrollLeft || 0) - (parseFloat(getComputedStyle(g).borderLeftWidth) || 0)}px, ${ar.top - gr.top + (g.scrollTop || 0)}px)`;
   });
   if (!window.__glideGroupWired) {
     window.__glideGroupWired = true;
@@ -585,6 +619,7 @@ function postRenderFx() {
 }
 
 function shell(mainHtml) {
+  document.querySelectorAll("body > .glide-menu").forEach((m) => m.remove()); // portal leftovers from the previous screen
   const isLoading = mainHtml.includes("Loading…") || mainHtml.includes("Loading room");
   if (isLoading && viewCache[view]) {
     mainHtml = viewCache[view]; // revisit: show last screen instantly, refresh lands when ready
@@ -667,7 +702,7 @@ function shell(mainHtml) {
     el.onclick = () => navigateTo(el.dataset.nav);
   });
   const sheet = $("#more-sheet"), backdrop = $("#sheet-backdrop");
-  const openSheet = () => { sheet.classList.add("open"); backdrop.classList.add("open"); sheet.setAttribute("aria-hidden", "false"); };
+  const openSheet = () => { sheet.classList.add("open"); backdrop.classList.add("open"); sheet.setAttribute("aria-hidden", "false"); setTimeout(enhanceGlideGroups, 80); setTimeout(enhanceGlideGroups, 500); };
   const closeSheet = () => { sheet.classList.remove("open"); backdrop.classList.remove("open"); sheet.setAttribute("aria-hidden", "true"); };
   const av = $("#mt-avatar"); if (av) av.onclick = openSheet;
   $("#sheet-close").onclick = closeSheet;
