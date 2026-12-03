@@ -452,7 +452,7 @@ function enhanceGlideSelects(root = document) {
       document.body.appendChild(menu); // portal: overlays everything, never clipped by a card
       menu.classList.add("portal");
       const r = btn.getBoundingClientRect();
-      const mw = Math.max(r.width, 176);
+      const mw = Math.max(r.width, 150);
       menu.style.width = Math.min(mw, innerWidth - 16) + "px";
       menu.style.left = Math.max(8, Math.min(r.right - mw, innerWidth - mw - 8)) + "px";
       const estH = Math.min(menu.scrollHeight || 200, 264);
