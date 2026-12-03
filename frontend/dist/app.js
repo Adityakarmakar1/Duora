@@ -340,6 +340,7 @@ const ICON_PATHS = {
   activity: `<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>`,
   book: `<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>`,
   chevron: `<path d="m9 18 6-6-6-6"/>`,
+  chevronL: `<path d="m15 18-6-6 6-6"/>`,
   plus: `<path d="M12 5v14M5 12h14"/>`,
   rotate: `<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>`,
 };
@@ -636,18 +637,231 @@ function buildHeatmap(days) {
   return cells.join("");
 }
 
+let calState = null; // { y, m, sel, tab, mode } — survives re-renders
+
 async function vCalendar() {
   shell(`<h1>Study Calendar</h1><div class="card">Loading…</div>`);
-  const cal = await api("/api/calendar");
-  shell(`<h1>Study Calendar</h1>
-  <div class="card"><h3 style="margin-top:0">Activity heatmap — last 26 weeks</h3>
-    <div class="heatmap">${buildHeatmap(cal.days)}</div>
-    <p class="small muted">🔥 Current streak: ${cal.streak_days} day(s). A day counts when you complete at least 1 minute of study.</p></div>
-  <div class="card"><h3 style="margin-top:0">Your most active days</h3>
-    ${Object.entries(cal.days).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([d, s]) =>
-      `<div class="list-row"><span>${d}</span><span>${fmtHours(s)}</span></div>`).join("") || `<p class="muted small">No study days recorded yet.</p>`}
+  const [cal, exams, tasks, sessions, rooms, subjects] = await Promise.all([
+    api("/api/calendar"),
+    api("/api/exams").catch(() => []),
+    api("/api/tasks").catch(() => []),
+    api("/api/sessions").catch(() => []),
+    api("/api/rooms").catch(() => []),
+    api("/api/subjects").catch(() => []),
+  ]);
+  const today = new Date();
+  const dkey = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+  if (!calState) calState = { y: today.getFullYear(), m: today.getMonth(), sel: dkey(today), tab: "day", mode: "exam" };
+  const st = calState;
+  const COL = { exam: "#A78BFA", study: "#F0A6CA", event: "#6EC1FF" };
+  /* ---- index everything by date key ---- */
+  const byDate = {};
+  const push = (k, item) => { if (!k) return; (byDate[k] = byDate[k] || []).push(item); };
+  const wallTime = (isoStr) => {
+    if (!isoStr || isoStr.length < 16) return "All day";
+    let [h, mi] = isoStr.slice(11, 16).split(":").map(Number);
+    const ap = h >= 12 ? "PM" : "AM"; h = h % 12 || 12;
+    return `${h}:${String(mi).padStart(2, "0")} ${ap}`;
+  };
+  exams.forEach(e => push((e.exam_date || "").slice(0, 10), {
+    kind: "exam", color: COL.exam, badge: "Exam",
+    title: e.name, time: "All day", sort: -1,
+    sub: `${e.days_left === 0 ? "Today" : e.days_left + " days left"} · ${e.syllabus_percent}% syllabus`,
+  }));
+  tasks.filter(t => !t.done && t.deadline).forEach(t => push((t.deadline || "").slice(0, 10), {
+    kind: "event", color: COL.event, badge: "Event",
+    title: t.title, time: wallTime(t.deadline), sort: t.deadline.length >= 16 ? Number(t.deadline.slice(11, 13)) * 60 + Number(t.deadline.slice(14, 16)) : -1,
+    sub: [t.subject_name, t.priority ? t.priority + " priority" : ""].filter(Boolean).join(" · ") || "Task deadline",
+  }));
+  rooms.filter(r => r.scheduled_at).forEach(r => push((r.scheduled_at || "").slice(0, 10), {
+    kind: "study", color: COL.study, badge: "Study Date",
+    title: r.name || "Study Date with Partner", time: wallTime(r.scheduled_at), sort: Number(r.scheduled_at.slice(11, 13)) * 60 + Number(r.scheduled_at.slice(14, 16)),
+    sub: r.subject_name ? `● ${r.subject_name}` : "Scheduled study date", partner: true,
+  }));
+  sessions.forEach(s => push((s.started_at || "").slice(0, 10), {
+    kind: s.session_type === "Study Date" ? "study" : "session",
+    color: s.session_type === "Study Date" ? COL.study : COL.exam, badge: s.session_type,
+    title: s.session_type === "Study Date" ? "Study Date with Partner" : `${s.subject_name || "Study"} session`,
+    time: new Date(s.started_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+    sort: new Date(s.started_at).getHours() * 60 + new Date(s.started_at).getMinutes(),
+    sub: [s.subject_name, s.topic, fmtHMS(s.duration_seconds)].filter(Boolean).join(" · "),
+    partner: s.session_type === "Study Date",
+  }));
+  Object.values(byDate).forEach(list => list.sort((a, b) => a.sort - b.sort));
+  const upcoming = Object.keys(byDate).filter(k => k >= dkey(today)).sort()
+    .flatMap(k => byDate[k].map(it => ({ ...it, dateKey: k })))
+    .filter(it => it.kind !== "session").slice(0, 12);
+  const myInit = esc((me.user.name || "?").trim().charAt(0).toUpperCase() || "?");
+  const paInit = me.partner ? esc((me.partner.name || "?").trim().charAt(0).toUpperCase() || "?") : "";
+  shell(`
+  <div class="cal-page">
+  <h1 class="cal-title">Study Calendar</h1>
+
+  <div class="card glasscard qa-card">
+    <button class="cta-big qa-toggle" id="qa-toggle" style="margin-top:0">+ Quick Add</button>
+    <div class="qa-body" id="qa-body">
+      <div class="qa-tabs">
+        <button class="qa-tab ${st.mode === "exam" ? "on" : ""}" data-mode="exam">Add Exam</button>
+        <button class="qa-tab ${st.mode === "event" ? "on" : ""}" data-mode="event">Event</button>
+        <button class="qa-tab ${st.mode === "study" ? "on" : ""}" data-mode="study">Study Date</button>
+      </div>
+      <div class="qa-fields">
+        <span class="grow"><label id="qa-title-label">Exam name</label><input id="qa-title" placeholder="e.g. Data Structures Exam"></span>
+        <span><label>Date</label><input id="qa-date" type="date" value="${st.sel}"></span>
+        <span id="qa-time-wrap" style="display:none"><label>Time</label><input id="qa-time" type="time" value="19:00"></span>
+        <span class="grow" id="qa-subject-wrap"><label>Subject</label><input id="qa-subject" placeholder="Subject" list="qa-subjects"><datalist id="qa-subjects">${subjects.map(s => `<option value="${esc(s.name)}">`).join("")}</datalist></span>
+        <span id="qa-syllabus-wrap" style="width:110px"><label>Syllabus %</label><input id="qa-syllabus" type="number" min="0" max="100" placeholder="0"></span>
+      </div>
+      <div class="row" style="margin-top:4px">
+        <span class="pill-type" data-pill="exam" style="--c:${COL.exam}">Exam</span>
+        <span class="pill-type" data-pill="study" style="--c:${COL.study}">Study Date</span>
+        <span class="pill-type" data-pill="event" style="--c:${COL.event}">Event</span>
+        <span class="grow"></span>
+        <button id="qa-add">Add to calendar</button>
+      </div>
+      <p class="small muted" style="margin:8px 0 0">Exams sync with Tasks &amp; Planner, Events become real tasks with deadlines, and Study Dates are scheduled rooms you can join from the Study Date page.</p>
+    </div>
+  </div>
+
+  <div class="cal-cols">
+    <div class="card glasscard month-card">
+      <div class="month-head">
+        <h3 id="cal-title" style="margin:0"></h3>
+        <span class="month-nav">
+          <button class="icon-btn" id="cal-prev" title="Previous month">${icon("chevronL", 17)}</button>
+          <button class="icon-btn" id="cal-next" title="Next month">${icon("chevron", 17)}</button>
+        </span>
+      </div>
+      <div class="cal-dow"><span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span></div>
+      <div class="cal-grid" id="cal-grid"></div>
+      <div class="cal-legend">
+        <span><i style="background:${COL.exam}"></i>Exam</span>
+        <span><i style="background:${COL.study}"></i>Study Date</span>
+        <span><i style="background:${COL.event}"></i>Event</span>
+        <span><i class="heat-i"></i>Studied that day</span>
+      </div>
+    </div>
+    <div class="card glasscard">
+      <h3 style="margin-top:0">Activity heatmap — last 26 weeks</h3>
+      <div class="heatmap">${buildHeatmap(cal.days)}</div>
+      <p class="small" style="margin-bottom:0">🔥 <b>Streak: ${cal.streak_days} days</b> <span class="muted">· a day counts with 1+ minute of study</span></p>
+    </div>
+  </div>
+
+  <div class="card glasscard">
+    <div class="sched-head">
+      <h3 id="sched-title" style="margin:0"></h3>
+      <span class="sched-tabs">
+        <button class="sched-tab ${st.tab === "day" ? "on" : ""}" data-tab="day">Schedule</button>
+        <button class="sched-tab ${st.tab === "upcoming" ? "on" : ""}" data-tab="upcoming">Upcoming</button>
+      </span>
+    </div>
+    <div class="timeline" id="schedule-list"></div>
+  </div>
   </div>`);
+  /* ---- month grid ---- */
+  const grid = $("#cal-grid"), titleEl = $("#cal-title");
+  function paintMonth() {
+    const first = new Date(st.y, st.m, 1);
+    titleEl.textContent = first.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+    const startDow = first.getDay();
+    const dim = new Date(st.y, st.m + 1, 0).getDate();
+    let html = "";
+    for (let i = 0; i < startDow; i++) html += `<span class="cal-cell empty"></span>`;
+    for (let d = 1; d <= dim; d++) {
+      const k = `${st.y}-${String(st.m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      const items = byDate[k] || [];
+      const kinds = [...new Set(items.map(i => i.kind === "session" ? "exam" : i.kind))];
+      const studied = (cal.days[k] || 0) > 0;
+      html += `<button class="cal-cell ${k === dkey(today) ? "today" : ""} ${k === st.sel ? "sel" : ""} ${studied ? "studied" : ""}" data-day="${k}">
+        <span class="cal-num">${d}</span>
+        <span class="cal-dots">${kinds.slice(0, 3).map(kd => `<i style="background:${COL[kd] || COL.exam}"></i>`).join("")}</span>
+      </button>`;
+    }
+    grid.innerHTML = html;
+    grid.querySelectorAll("[data-day]").forEach((c) => {
+      c.onclick = () => {
+        st.sel = c.dataset.day;
+        const qd = $("#qa-date"); if (qd) qd.value = st.sel;
+        st.tab = "day";
+        document.querySelectorAll(".sched-tab").forEach(t => t.classList.toggle("on", t.dataset.tab === "day"));
+        paintMonth(); paintSchedule();
+      };
+    });
+  }
+  /* ---- schedule timeline ---- */
+  const listEl = $("#schedule-list"), schedTitle = $("#sched-title");
+  const itemHtml = (it, i, dateKey) => `
+    <div class="tl-item anim-row" style="--i:${i}">
+      <div class="tl-time">${dateKey ? `<span class="tl-date">${new Date(dateKey + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</span>` : ""}${it.time}</div>
+      <div class="tl-dot" style="--c:${it.color}"></div>
+      <div class="tl-card ${it.kind === "study" ? "tl-study" : ""}">
+        <div class="tl-main"><span class="tl-title">${esc(it.title)}</span><span class="tl-badge" style="--c:${it.color}">${it.badge}</span></div>
+        <div class="tl-sub">${esc(it.sub || "")}</div>
+      </div>
+      ${it.partner && paInit ? `<div class="avatar tl-avatar">${paInit}</div>` : ""}
+    </div>`;
+  function paintSchedule() {
+    if (st.tab === "upcoming") {
+      schedTitle.textContent = "Upcoming";
+      listEl.innerHTML = upcoming.length
+        ? upcoming.map((it, i) => itemHtml(it, i, it.dateKey)).join("")
+        : `<p class="muted small" style="margin:6px 0">Nothing coming up yet — add an exam, event or study date above.</p>`;
+      return;
+    }
+    const selDate = new Date(st.sel + "T12:00:00");
+    schedTitle.textContent = st.sel === dkey(today) ? "Today's Schedule" : selDate.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+    const items = byDate[st.sel] || [];
+    listEl.innerHTML = items.length
+      ? items.map((it, i) => itemHtml(it, i, null)).join("")
+      : `<p class="muted small" style="margin:6px 0">Nothing on this day yet — tap a date, or use Quick Add to plan something.</p>`;
+  }
+  $("#cal-prev").onclick = () => { st.m--; if (st.m < 0) { st.m = 11; st.y--; } paintMonth(); };
+  $("#cal-next").onclick = () => { st.m++; if (st.m > 11) { st.m = 0; st.y++; } paintMonth(); };
+  document.querySelectorAll(".sched-tab").forEach((t) => {
+    t.onclick = () => { st.tab = t.dataset.tab; document.querySelectorAll(".sched-tab").forEach(x => x.classList.toggle("on", x === t)); paintSchedule(); };
+  });
+  paintMonth(); paintSchedule();
+  /* ---- quick add ---- */
+  const qaBody = $("#qa-body");
+  $("#qa-toggle").onclick = () => qaBody.classList.toggle("closed");
+  const modeUi = () => {
+    document.querySelectorAll(".qa-tab").forEach(t => t.classList.toggle("on", t.dataset.mode === st.mode));
+    document.querySelectorAll(".pill-type").forEach(p => p.classList.toggle("on", p.dataset.pill === st.mode));
+    $("#qa-title-label").textContent = st.mode === "exam" ? "Exam name" : st.mode === "study" ? "Study date title" : "Event title";
+    $("#qa-title").placeholder = st.mode === "exam" ? "e.g. Data Structures Exam" : st.mode === "study" ? "e.g. Physics revision together" : "e.g. Assignment due";
+    $("#qa-time-wrap").style.display = st.mode === "exam" ? "none" : "";
+    $("#qa-syllabus-wrap").style.display = st.mode === "exam" ? "" : "none";
+    $("#qa-subject-wrap").style.display = st.mode === "exam" ? "none" : "";
+  };
+  document.querySelectorAll(".qa-tab").forEach((t) => { t.onclick = () => { st.mode = t.dataset.mode; modeUi(); }; });
+  document.querySelectorAll(".pill-type").forEach((p) => { p.onclick = () => { st.mode = p.dataset.pill; modeUi(); }; });
+  modeUi();
+  $("#qa-add").onclick = async () => {
+    const title = $("#qa-title").value.trim();
+    const date = $("#qa-date").value;
+    const time = $("#qa-time").value || "19:00";
+    const subject = $("#qa-subject").value.trim();
+    if (!title) { toast("Give it a title first"); return; }
+    if (!date) { toast("Pick a date first"); return; }
+    try {
+      if (st.mode === "exam") {
+        await api("/api/exams", { method: "POST", body: JSON.stringify({ name: title, exam_date: date, syllabus_percent: Number($("#qa-syllabus").value) || 0 }) });
+        toast("Exam added ✔");
+      } else if (st.mode === "event") {
+        await api("/api/tasks", { method: "POST", body: JSON.stringify({ title, subject_name: subject || null, deadline: `${date}T${time}`, priority: "Medium" }) });
+        toast("Event added as a task ✔");
+      } else {
+        await api("/api/rooms", { method: "POST", body: JSON.stringify({ name: title, subject_name: subject || null, scheduled_at: `${date}T${time}` }) });
+        toast("Study Date scheduled ✔ — join it from the Study Date page");
+      }
+      st.sel = date;
+      const nd = new Date(date + "T12:00:00"); st.y = nd.getFullYear(); st.m = nd.getMonth();
+      render();
+    } catch (e) { toast(e.message); }
+  };
 }
+
 
 async function vTracker() {
   shell(`<h1>Study Tracker</h1><div class="card">Loading…</div>`);
