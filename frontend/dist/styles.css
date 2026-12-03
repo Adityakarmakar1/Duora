@@ -79,7 +79,13 @@ label { font-size: 13px; color: var(--muted); display: block; margin: 10px 0 4px
 .auth-left {
   flex: 1 1 46%; max-width: 560px; padding: 44px 56px; margin: 0 auto;
   display: flex; flex-direction: column; justify-content: center;
+  position: relative; overflow: hidden;
 }
+.auth-grid {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  z-index: 0; pointer-events: none;
+}
+.auth-left > *:not(.auth-grid) { position: relative; z-index: 1; }
 .auth-brand { font-size: 26px; font-weight: 800; letter-spacing: 4px; }
 .auth-title { font-size: 42px; font-weight: 800; margin: 0 0 10px; animation: riseIn .6s ease both; }
 .auth-sub { color: var(--muted); font-size: 15px; margin: 0 0 30px; animation: riseIn .6s .05s ease both; }
