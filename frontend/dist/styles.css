@@ -823,3 +823,70 @@ button:active { transform: scale(.97); }
   }
   .main { padding-bottom: 124px; }
 }
+
+/* ------------------------------------- Glide Select v2: portal menu + every selection on the site */
+/* The menu now lives in a portal at body level (position: fixed), so it
+   overlays every card and page section — nothing can clip it — and long
+   option lists scroll inside it with a slim gradient scrollbar. */
+.glide-menu.portal { position: fixed; z-index: 300; margin: 0; }
+.glide-menu.open { opacity: 1; pointer-events: auto; transform: scale(1); }
+.glide-menu.from-top { transform-origin: top right; }
+.glide-menu.from-bottom { transform-origin: bottom right; }
+.glide-menu { scrollbar-width: thin; scrollbar-color: var(--accent) transparent; }
+.glide-menu::-webkit-scrollbar { width: 8px; }
+.glide-menu::-webkit-scrollbar-track { background: transparent; }
+.glide-menu::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, var(--accent), var(--accent2));
+  border-radius: 99px; border: 2px solid transparent; background-clip: padding-box;
+}
+
+/* Gliding selection pill for the sidebar nav + More sheet grid:
+   the active screen's highlight now travels between items. */
+.sidenav { position: relative; }
+.sidenav .glide-bg {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 26%, transparent), color-mix(in srgb, var(--accent2) 15%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 38%, transparent), 0 8px 20px -10px var(--accent);
+  border-radius: 12px;
+}
+.sidenav .navitem { position: relative; z-index: 1; }
+.sidenav .navitem.active { background: transparent; box-shadow: none; }
+.sheet-grid { position: relative; }
+.sheet-grid .glide-bg { background: color-mix(in srgb, var(--accent) 20%, transparent); border-radius: 18px; }
+.sheet-tile { z-index: 1; }
+
+/* Every checkbox on the site gets the glide treatment:
+   standalone ones become springy gradient check chips; ones inside a
+   label (Shared, Pin, privacy toggles…) become sliding switches whose
+   knob glides across. */
+input[type="checkbox"] {
+  appearance: none; -webkit-appearance: none; flex: 0 0 auto;
+  width: 21px; height: 21px; border-radius: 7px; vertical-align: -5px;
+  border: 1.5px solid var(--border); background: var(--bg2); display: inline-grid; place-content: center;
+  cursor: url("/static/cursor-hand.png") 10 1, pointer;
+  transition: transform .45s cubic-bezier(.34,2.1,.5,1), background .25s ease, border-color .25s ease, box-shadow .25s ease;
+}
+input[type="checkbox"]::after {
+  content: ""; width: 11px; height: 11px; background: #14121F;
+  clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+  transform: scale(0) rotate(-40deg); transition: transform .38s cubic-bezier(.34,2.2,.64,1);
+}
+input[type="checkbox"]:checked {
+  background: linear-gradient(135deg, var(--accent), var(--accent2)); border-color: transparent;
+  box-shadow: 0 6px 14px -6px var(--accent);
+}
+input[type="checkbox"]:checked::after { transform: scale(1) rotate(0); }
+input[type="checkbox"]:active { transform: scale(.8); }
+label > input[type="checkbox"] {
+  width: 42px; height: 24px; border-radius: 99px; display: inline-block; position: relative; vertical-align: -7px;
+}
+label > input[type="checkbox"]::after {
+  clip-path: none; width: 18px; height: 18px; border-radius: 50%; background: #fff;
+  position: absolute; top: 2px; left: 2px; transform: translateX(0);
+  transition: transform .45s cubic-bezier(.34,1.9,.5,1), background .25s ease;
+  box-shadow: 0 2px 6px rgba(0,0,0,.35);
+}
+label > input[type="checkbox"]:checked::after { transform: translateX(18px); background: #fff; }
+/* Keep the Focus Mode switch's own invisible input full-size (it is a
+   checkbox too, but its track/knob are custom-built). */
+.switch input[type="checkbox"] { width: 100%; height: 100%; border: 0; border-radius: 99px; background: transparent; box-shadow: none; }
+.switch input[type="checkbox"]::after { display: none; }
