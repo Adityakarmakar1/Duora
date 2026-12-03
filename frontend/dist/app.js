@@ -1206,11 +1206,10 @@ async function vTracker() {
         : `
           <button class="cta-big" id="t-start">▶ Start Studying</button>
           <button class="secondary" id="t-reset">↺ Reset</button>
-          <p class="small muted" style="margin:0">Pick a subject and a focus length, or tap a Quick Setup tile below to start instantly.</p>`}
+          <p class="small muted" style="margin:0">Pick a subject and a focus length — or <b>tap the timer</b> to dial in your own. Quick Setup tiles start instantly.</p>`}
       </div>
     </div>
-    ${active ? "" : `
-    <div class="mini-fields">
+    <div class="mini-fields" id="mini-fields" ${active ? 'style="display:none"' : ""}>
       <span class="grow"><label>Subject</label><select id="s-subject"><option value="">— none —</option>${subjectOptions}</select></span>
       <span class="grow"><label>Topic</label><input id="s-topic" placeholder="e.g. Binary Search Trees"></span>
       <span class="grow"><label>Type</label><select id="s-type">
@@ -1220,7 +1219,7 @@ async function vTracker() {
         <option value="">—</option><option value="25/5">25 / 5</option><option value="50/10">50 / 10</option><option value="90/15">90 / 15</option>
       </select></span>
       <span class="grow mf-wide"><label>Goal for this session</label><input id="s-goal" placeholder="e.g. Finish 10 problems"></span>
-    </div>`}
+    </div>
   </div>
 
   <div class="card glasscard">
@@ -1292,32 +1291,70 @@ async function vTracker() {
     </div>
   </div>
   </div>`);
-  /* ---- ring + timer ---- */
+  /* ---- ring + timer: the UI moves FIRST, the server syncs behind it.
+     Start / pause / resume / end never wait for the network and never
+     reload the page — the ticking is computed locally from timestamps,
+     exactly like the server does, so the two stay in sync. ---- */
   const fg = $("#ring-fg"), timeEl = $("#ring-time"), labelEl = $("#ring-label"), wrap = $("#ring-wrap");
+  const chipZone = document.querySelector(".session-chip");
+  const sideZone = document.querySelector(".session-side");
+  const fieldsZone = $("#mini-fields");
+  let cur = active || null;
+  let pomoLive = pomoMins || 0;
+  let customFocus = Number(localStorage.getItem("duora_custom_focus")) || 0;
+  let startPromise = null;
   const setRing = (pct) => { if (fg) fg.style.strokeDashoffset = String(100 - Math.max(0, Math.min(100, pct))); };
-  const idleRing = () => {
+  const idleMins = () => {
+    if (customFocus) return customFocus;
     const p = $("#s-pomo") ? $("#s-pomo").value : "";
-    const mins = p ? parseInt(p.split("/")[0], 10) : 25;
-    if (timeEl) timeEl.textContent = fmtMS(mins * 60);
+    return p ? parseInt(p.split("/")[0], 10) : 25;
+  };
+  const idleRing = () => {
+    if (timeEl) timeEl.textContent = fmtMS(idleMins() * 60);
     if (labelEl) labelEl.textContent = "Focus Time";
     setRing(100);
   };
   const tick = () => {
-    if (!active || !timeEl) return;
-    const el = sessionElapsed(active);
-    if (active.session_type === "Pomodoro" && pomoMins) {
-      const total = pomoMins * 60, remain = total - el;
+    if (!cur || !timeEl) return;
+    const el = sessionElapsed(cur);
+    if (pomoLive) {
+      const total = pomoLive * 60, remain = total - el;
       if (remain >= 0) { timeEl.textContent = fmtMS(remain); labelEl.textContent = "Focus Time left"; setRing(el / total * 100); }
       else { timeEl.textContent = fmtHMS(el); labelEl.textContent = "Focus complete · overtime"; setRing(100); }
     } else {
       timeEl.textContent = fmtHMS(el);
-      labelEl.textContent = active.status === "paused" ? "Paused" : active.session_type;
+      labelEl.textContent = cur.status === "paused" ? "Paused" : cur.session_type;
       setRing((el % 3600) / 36);
     }
   };
-  if (active) { tick(); timerInterval = setInterval(tick, 1000); } else idleRing();
-  if ($("#s-pomo")) $("#s-pomo").onchange = idleRing;
-  /* ---- start / quick actions ---- */
+  clearInterval(timerInterval); timerInterval = setInterval(tick, 1000);
+
+  function paintSession() {
+    if (chipZone) chipZone.innerHTML = `${icon("activity", 15)}<span>Study Session</span>${cur ? `<span class="live-tag ${cur.status === "paused" ? "paused" : ""}">${cur.status === "paused" ? "PAUSED" : "● LIVE"}</span>` : ""}`;
+    if (wrap) wrap.className = `ring-wrap ${cur ? (cur.status === "paused" ? "paused" : "live") : "editable"}`;
+    if (fieldsZone) fieldsZone.style.display = cur ? "none" : "";
+    if (sideZone) sideZone.innerHTML = cur ? `
+          <div class="meta-chips">
+            <span class="badge">${esc(cur.session_type)}</span>
+            ${cur.subject_name ? `<span class="badge">${esc(cur.subject_name)}</span>` : ""}
+            ${cur.topic ? `<span class="badge">${esc(cur.topic)}</span>` : ""}
+            ${cur.goal ? `<span class="badge">🎯 ${esc(cur.goal)}</span>` : ""}
+          </div>
+          ${cur.status === "active" ? `<button class="cta-big" id="t-pause">⏸ Pause</button>` : `<button class="cta-big" id="t-resume">▶ Resume</button>`}
+          <button class="pink cta-secondary" id="t-end">✔ End session</button>
+          <div class="row">
+            <button class="secondary grow" id="t-deep">🌙 Deep Work</button>
+            <button class="secondary grow" id="t-discard">${icon("rotate", 15)} Reset</button>
+          </div>
+          <p class="small muted" style="margin:0">Timer is computed from stored start/pause timestamps — refresh or close the tab and it stays correct. Paused time never counts.</p>`
+      : `
+          <button class="cta-big" id="t-start">▶ Start Studying</button>
+          <button class="secondary" id="t-reset">↺ Reset</button>
+          <p class="small muted" style="margin:0">Pick a subject and a focus length — or <b>tap the timer</b> to dial in your own. Quick Setup tiles start instantly.</p>`;
+    wireControls();
+    if (cur) tick(); else idleRing();
+  }
+
   const doStart = async (body) => {
     const started = await api("/api/sessions/start", { method: "POST", body: JSON.stringify(body) });
     if (body.pomodoro_preset) {
@@ -1325,32 +1362,118 @@ async function vTracker() {
     }
     return started;
   };
-  const startBtn = $("#t-start");
-  if (startBtn) startBtn.onclick = async () => {
+  /* Optimistic start: paint the running timer immediately, then let the
+     POST land behind it. Only a failure rolls the UI back. */
+  const startFlow = async (body, opts = {}) => {
+    if (cur) return null;
+    const presetMins = body.pomodoro_preset ? parseInt(body.pomodoro_preset.split("/")[0], 10) : (opts.customMins || 0);
+    cur = { id: null, status: "active", started_at: new Date().toISOString(), paused_seconds: 0, pause_started_at: null,
+            session_type: body.session_type || "Individual Study", subject_name: opts.subjectName || "", topic: body.topic || "", goal: body.goal || "" };
+    pomoLive = presetMins || 0;
+    if (presetMins && body.session_type !== "Pomodoro" && !body.pomodoro_preset) cur.session_type = "Pomodoro";
+    paintSession();
+    if (opts.openDeep) openDeepWork(cur);
+    startPromise = doStart(body);
     try {
+      const started = await startPromise;
+      if (!cur) return started; // ended/discarded while the POST was in flight — the queued action handles it
+      cur.id = started.id; cur.started_at = started.started_at;
+      cur.session_type = started.session_type; cur.subject_name = started.subject_name || cur.subject_name;
+      if (presetMins) { pomoLive = presetMins; try { localStorage.setItem("duora_pomo_" + started.id, String(presetMins)); } catch (_) {} }
+      paintSession();
+      return started;
+    } catch (e) {
+      if (cur && !cur.id) { cur = null; pomoLive = 0; paintSession(); }
+      toast(e.message);
+      return null;
+    }
+  };
+  /* Pause / resume / end / discard, applied locally first. */
+  const syncAction = async (action, snapshot, idOverride) => {
+    try {
+      let id = idOverride || (cur && cur.id);
+      if (!id && startPromise) { const st = await startPromise.catch(() => null); id = st && st.id; }
+      if (!id) throw new Error("Session is still starting — try again in a second");
+      await api(`/api/sessions/${id}/${action}`, { method: "POST" });
+      return true;
+    } catch (e) {
+      if (snapshot !== undefined) { cur = snapshot; paintSession(); }
+      toast(e.message);
+      return false;
+    }
+  };
+  function wireControls() {
+    const startBtn = $("#t-start");
+    if (startBtn) startBtn.onclick = () => {
       const sel = $("#s-subject");
-      const started = await doStart({
-        subject_id: sel.value ? Number(sel.value) : null,
+      const body = {
+        subject_id: sel && sel.value ? Number(sel.value) : null,
         topic: $("#s-topic").value, session_type: $("#s-type").value,
         pomodoro_preset: $("#s-pomo").value || null, goal: $("#s-goal").value,
-      });
-      if ($("#focus-toggle") && $("#focus-toggle").checked) {
-        const act = await api("/api/sessions/active").catch(() => null);
-        if (act) { openDeepWork(act); return; }
+      };
+      const opts = { subjectName: sel && sel.value ? sel.options[sel.selectedIndex].text : "" };
+      if (customFocus) { body.pomodoro_preset = null; body.session_type = "Pomodoro"; opts.customMins = customFocus; }
+      const ftEl = $("#focus-toggle");
+      if (ftEl && ftEl.checked) opts.openDeep = true;
+      startFlow(body, opts);
+    };
+    const resetBtn = $("#t-reset");
+    if (resetBtn) resetBtn.onclick = () => {
+      ["s-topic", "s-goal"].forEach(id => { const n = document.getElementById(id); if (n) n.value = ""; });
+      const st = $("#s-type"); if (st) { st.value = "Individual Study"; st.dispatchEvent(new Event("change", { bubbles: true })); }
+      const sp = $("#s-pomo"); if (sp) { sp.value = ""; sp.dispatchEvent(new Event("change", { bubbles: true })); }
+      const ss = $("#s-subject"); if (ss) { ss.value = ""; ss.dispatchEvent(new Event("change", { bubbles: true })); }
+      customFocus = 0; try { localStorage.removeItem("duora_custom_focus"); } catch (_) {}
+      idleRing(); toast("Session setup cleared");
+    };
+    const pauseBtn = $("#t-pause");
+    if (pauseBtn) pauseBtn.onclick = () => {
+      if (!cur) return;
+      const snap = { ...cur };
+      cur.status = "paused"; cur.pause_started_at = new Date().toISOString();
+      paintSession();
+      syncAction("pause", snap);
+    };
+    const resumeBtn = $("#t-resume");
+    if (resumeBtn) resumeBtn.onclick = () => {
+      if (!cur) return;
+      const snap = { ...cur };
+      if (cur.pause_started_at) {
+        cur.paused_seconds = (cur.paused_seconds || 0) + (Date.now() - new Date(cur.pause_started_at).getTime()) / 1000;
+        cur.pause_started_at = null;
       }
-      render();
-    } catch (e) { toast(e.message); }
-  };
-  const resetBtn = $("#t-reset");
-  if (resetBtn) resetBtn.onclick = () => {
-    ["s-topic", "s-goal"].forEach(id => { const n = document.getElementById(id); if (n) n.value = ""; });
-    const st = $("#s-type"); if (st) st.value = "Individual Study";
-    const sp = $("#s-pomo"); if (sp) sp.value = "";
-    const ss = $("#s-subject"); if (ss) ss.value = "";
-    idleRing(); toast("Session setup cleared");
-  };
+      cur.status = "active";
+      paintSession();
+      syncAction("resume", snap);
+    };
+    const endBtn = $("#t-end");
+    if (endBtn) endBtn.onclick = () => {
+      if (!cur) return;
+      const snap = cur, idAtClick = cur.id, finalSecs = sessionElapsed(cur);
+      const rowHtml = `<div class="list-row anim-row" id="hist-temp" style="--i:0" data-subj="${esc(cur.subject_name || "")}"><span>${esc(cur.subject_name || "Study")} — ${esc(cur.topic || cur.session_type)}<br><span class="small muted">${new Date().toLocaleString()}</span></span><span>${fmtHMS(finalSecs)}</span></div>`;
+      cur = null; pomoLive = 0;
+      paintSession();
+      const list = $("#history-list");
+      if (list) { const ph = list.querySelector("p"); if (ph) ph.remove(); list.innerHTML = rowHtml + list.innerHTML; }
+      toast(`Session saved: ${fmtHMS(finalSecs)} ✔`);
+      syncAction("end", undefined, idAtClick).then((ok) => {
+        if (!ok) { const t = $("#hist-temp"); if (t) t.remove(); cur = snap; paintSession(); }
+      });
+    };
+    const discardBtn = $("#t-discard");
+    if (discardBtn) discardBtn.onclick = () => {
+      if (!cur) return;
+      const snap = cur, idAtClick = cur.id;
+      cur = null; pomoLive = 0;
+      paintSession();
+      toast("Session discarded");
+      syncAction("discard", undefined, idAtClick).then((ok) => { if (!ok) { cur = snap; paintSession(); } });
+    };
+    const deepBtn = $("#t-deep");
+    if (deepBtn) deepBtn.onclick = () => { if (cur) openDeepWork(cur); };
+  }
   document.querySelectorAll("[data-quick]").forEach((t) => {
-    t.onclick = async () => {
+    t.onclick = () => {
       const kind = t.dataset.quick;
       if (kind === "custom") {
         const card = $("#session-card");
@@ -1358,27 +1481,37 @@ async function vTracker() {
         setTimeout(() => { const n = $("#s-topic"); if (n) n.focus(); }, 480);
         return;
       }
-      try {
-        if (kind === "individual") await doStart({ session_type: "Individual Study" });
-        if (kind === "pomodoro") await doStart({ session_type: "Pomodoro", pomodoro_preset: "25/5" });
-        render();
-      } catch (e) { toast(e.message); }
+      if (kind === "individual") startFlow({ session_type: "Individual Study" });
+      if (kind === "pomodoro") startFlow({ session_type: "Pomodoro", pomodoro_preset: "25/5" });
     };
   });
-  const wire = (id, action) => { const b = $(id); if (b) b.onclick = async () => { try { await api(`/api/sessions/${active.id}/${action}`, { method: "POST" }); render(); } catch (e) { toast(e.message); } }; };
-  wire("#t-pause", "pause"); wire("#t-resume", "resume"); wire("#t-discard", "discard");
-  const endBtn = $("#t-end");
-  if (endBtn) endBtn.onclick = async () => {
-    try {
-      const done = await api(`/api/sessions/${active.id}/end`, { method: "POST" });
-      toast(`Session saved: ${fmtHMS(done.duration_seconds)} ✔`);
-      render();
-    } catch (e) { toast(e.message); }
-  };
-  const deepBtn = $("#t-deep");
-  if (deepBtn) deepBtn.onclick = () => openDeepWork(active);
   const ft = $("#focus-toggle");
-  if (ft && active) ft.onchange = () => { if (ft.checked) openDeepWork(active); };
+  if (ft) ft.onchange = () => { if (ft.checked && cur) openDeepWork(cur); };
+  const pomoSel = $("#s-pomo");
+  if (pomoSel) pomoSel.onchange = () => { if (!cur) idleRing(); };
+  /* Tap the timer to edit the focus time — locked while a session runs. */
+  if (wrap) wrap.onclick = () => {
+    if (cur) {
+      wrap.classList.remove("shake"); void wrap.offsetWidth; wrap.classList.add("shake");
+      toast(cur.status === "active" ? "⏱ Timer is running — editing is locked until you end the session" : "Session in progress — end it to edit the focus time");
+      return;
+    }
+    openTimeDial(idleMins(), (mins) => {
+      const std = { 25: "25/5", 50: "50/10", 90: "90/15" }[mins];
+      const sp = $("#s-pomo");
+      if (std) {
+        customFocus = 0; try { localStorage.removeItem("duora_custom_focus"); } catch (_) {}
+        if (sp) { sp.value = std; sp.dispatchEvent(new Event("change", { bubbles: true })); }
+      } else {
+        customFocus = mins; try { localStorage.setItem("duora_custom_focus", String(mins)); } catch (_) {}
+        if (sp) { sp.value = ""; sp.dispatchEvent(new Event("change", { bubbles: true })); }
+        const stp = $("#s-type"); if (stp) { stp.value = "Pomodoro"; stp.dispatchEvent(new Event("change", { bubbles: true })); }
+      }
+      idleRing();
+      toast(`Focus time set: ${mins} min ✔`);
+    });
+  };
+  paintSession();
   /* ---- subjects ---- */
   document.querySelectorAll(".add-toggle").forEach((b) => {
     b.onclick = () => { const r = $("#add-row"); if (r) { r.classList.toggle("open"); const n = $("#sub-name"); if (n && r.classList.contains("open")) n.focus(); } };
@@ -1412,6 +1545,80 @@ async function vTracker() {
 }
 
 
+/* Ecobee-style time dial (owner's reference, Duora-themed): a near-black
+   rounded panel, a huge thin minutes number, and a vertical dotted rail
+   whose circled bubble glides up and down as you drag. Dots above the
+   bubble are pale violet, below it pink — the thermostat's white/orange,
+   translated into Duora's colours. */
+function openTimeDial(initialMins, onSave) {
+  const MIN = 5, MAX = 180, STEP = 5;
+  let val = Math.min(MAX, Math.max(MIN, Math.round((initialMins || 25) / STEP) * STEP));
+  const div = document.createElement("div");
+  div.className = "dial-overlay";
+  let dotsHtml = "";
+  for (let v = MAX; v >= MIN; v -= STEP) dotsHtml += `<span class="dial-dot" data-v="${v}"></span>`;
+  div.innerHTML = `
+  <div class="dial-panel">
+    <div class="dial-flame">${icon("flame", 22)}</div>
+    <div class="dial-head">FOCUS LENGTH</div>
+    <div class="dial-mid">
+      <div class="dial-left">
+        <div class="dial-big" id="dial-big">${val}</div>
+        <div class="dial-unit">minutes of focus</div>
+        <div class="dial-break" id="dial-break"></div>
+      </div>
+      <div class="dial-rail" id="dial-rail">
+        ${dotsHtml}
+        <div class="dial-bubble" id="dial-bubble">${val}</div>
+      </div>
+    </div>
+    <div class="dial-chips">
+      ${[15, 25, 50, 90, 120].map(m => `<button type="button" class="dial-chip" data-m="${m}">${m} min</button>`).join("")}
+    </div>
+    <button class="cta-big" id="dial-set" style="margin-top:14px">Set focus time</button>
+    <button class="secondary dial-cancel" id="dial-cancel">Cancel</button>
+    <p class="small muted" style="text-align:center;margin:10px 0 0">Drag the dial up or down · scroll works too</p>
+  </div>`;
+  document.body.appendChild(div);
+  const rail = div.querySelector("#dial-rail"), big = div.querySelector("#dial-big"),
+        bubble = div.querySelector("#dial-bubble"), breakEl = div.querySelector("#dial-break");
+  const paint = () => {
+    big.textContent = val; bubble.textContent = val;
+    breakEl.textContent = `☕ ${Math.max(5, Math.round(val / 5))} min break after`;
+    rail.querySelectorAll(".dial-dot").forEach((d) => {
+      const v = Number(d.dataset.v);
+      d.className = "dial-dot" + (v < val ? " below" : v > val ? " above" : " at");
+    });
+    const frac = (MAX - val) / (MAX - MIN);
+    bubble.style.top = `calc(${(frac * 100).toFixed(2)}% )`;
+    div.querySelectorAll(".dial-chip").forEach((c) => c.classList.toggle("on", Number(c.dataset.m) === val));
+  };
+  const setVal = (v) => {
+    const nv = Math.min(MAX, Math.max(MIN, Math.round(v / STEP) * STEP));
+    if (nv === val) return;
+    val = nv; paint();
+    big.classList.remove("pop"); void big.offsetWidth; big.classList.add("pop");
+    if (navigator.vibrate) { try { navigator.vibrate(4); } catch (_) {} }
+  };
+  paint();
+  let dragging = false;
+  const fromEvent = (e) => {
+    const r = rail.getBoundingClientRect();
+    const frac = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+    setVal(MAX - frac * (MAX - MIN));
+  };
+  rail.addEventListener("pointerdown", (e) => { dragging = true; rail.setPointerCapture(e.pointerId); fromEvent(e); e.preventDefault(); });
+  rail.addEventListener("pointermove", (e) => { if (dragging) fromEvent(e); });
+  rail.addEventListener("pointerup", () => { dragging = false; });
+  rail.addEventListener("pointercancel", () => { dragging = false; });
+  div.addEventListener("wheel", (e) => { e.preventDefault(); setVal(val + (e.deltaY < 0 ? STEP : -STEP)); }, { passive: false });
+  div.querySelectorAll(".dial-chip").forEach((c) => { c.onclick = () => setVal(Number(c.dataset.m)); });
+  const close = () => div.remove();
+  div.querySelector("#dial-cancel").onclick = close;
+  div.addEventListener("click", (e) => { if (e.target === div) close(); });
+  div.querySelector("#dial-set").onclick = () => { onSave(val); close(); };
+}
+
 function openDeepWork(active) {
   const div = document.createElement("div");
   div.className = "deepwork";
@@ -1427,8 +1634,11 @@ function openDeepWork(active) {
   const iv = setInterval(() => { const el = $("#dw-timer"); if (el) el.textContent = fmtHMS(sessionElapsed(active)); }, 1000);
   $("#dw-exit").onclick = () => { clearInterval(iv); div.remove(); };
   $("#dw-end").onclick = async () => {
+    const dur = fmtHMS(sessionElapsed(active));
+    clearInterval(iv); div.remove();
+    toast(`Session saved: ${dur} ✔`);
     try { await api(`/api/sessions/${active.id}/end`, { method: "POST" }); } catch (e) { toast(e.message); }
-    clearInterval(iv); div.remove(); render();
+    if (view === "tracker") render();
   };
 }
 
