@@ -337,6 +337,11 @@ const ICON_PATHS = {
   sun: `<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>`,
   moon: `<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>`,
   flame: `<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>`,
+  activity: `<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>`,
+  book: `<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>`,
+  chevron: `<path d="m9 18 6-6-6-6"/>`,
+  plus: `<path d="M12 5v14M5 12h14"/>`,
+  rotate: `<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>`,
 };
 function icon(name, size = 20) {
   return `<svg class="luc" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name] || ""}</svg>`;
@@ -646,50 +651,135 @@ async function vCalendar() {
 
 async function vTracker() {
   shell(`<h1>Study Tracker</h1><div class="card">Loading…</div>`);
-  const [subjects, active, history] = await Promise.all([
+  const [subjects, active, history, dash, plant] = await Promise.all([
     api("/api/subjects"), api("/api/sessions/active"), api("/api/sessions"),
+    api("/api/dashboard").catch(() => null), api("/api/plant").catch(() => null),
   ]);
   const subjectOptions = subjects.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join("");
+  const stages = ["Seed", "Sprout", "Seedling", "Young plant", "Blooming", "Flourishing", "Garden"];
+  const stageIdx = plant ? Math.max(0, stages.indexOf(plant.stage)) : 0;
+  const pomoMins = active ? Number(localStorage.getItem("duora_pomo_" + active.id)) || 0 : 0;
+  const fmtMS = (s) => { const t = Math.max(0, Math.round(s)); return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
   shell(`
-  <h1>Study Tracker</h1>
-  <div class="card" id="timer-card">
-    ${active ? `
-      <div class="stat-label" style="text-align:center">${esc(active.session_type)} · ${esc(active.subject_name || "")} ${esc(active.topic || "")}</div>
-      <div class="timer-big" id="live-timer">00:00:00</div>
-      <div class="row" style="justify-content:center">
-        ${active.status === "active" ? `<button id="t-pause">⏸ Pause</button>` : `<button id="t-resume">▶ Resume</button>`}
-        <button class="pink" id="t-end">✔ End session</button>
-        <button class="secondary" id="t-deep">🌙 Deep Work</button>
-        <button class="danger" id="t-discard">Discard</button>
-      </div>
-      <p class="small muted" style="text-align:center">Timer is computed from stored start/pause timestamps — refresh or close the tab and it stays correct.</p>`
-    : `
-      <h3 style="margin-top:0">Start a session</h3>
-      <div class="row">
-        <span class="grow"><label>Subject</label><select id="s-subject"><option value="">— none —</option>${subjectOptions}</select></span>
-        <span class="grow"><label>Topic</label><input id="s-topic" placeholder="e.g. Binary Search Trees"></span>
-      </div>
-      <div class="row">
-        <span class="grow"><label>Type</label><select id="s-type">
-          ${["Individual Study","Deep Work","Pomodoro","Study Date","Revision","Practice","Reading"].map(t => `<option>${t}</option>`).join("")}
-        </select></span>
-        <span class="grow"><label>Pomodoro preset (optional)</label><select id="s-pomo">
-          <option value="">—</option><option value="25/5">25 / 5</option><option value="50/10">50 / 10</option><option value="90/15">90 / 15</option>
-        </select></span>
-      </div>
-      <label>Goal for this session</label><input id="s-goal" placeholder="e.g. Finish 10 problems">
-      <div style="height:12px"></div>
-      <button id="t-start">▶ Start studying</button>`}
+  <div class="tracker-page">
+  ${RING_DEFS}
+  <div class="tracker-hero glasscard">
+    <span class="spark" style="left:12%;top:26%;--dl:0s"></span>
+    <span class="spark" style="left:26%;top:64%;--dl:1.1s"></span>
+    <span class="spark" style="left:58%;top:18%;--dl:.6s"></span>
+    <span class="spark" style="left:78%;top:58%;--dl:1.7s"></span>
+    <span class="spark" style="left:88%;top:24%;--dl:2.3s"></span>
+    <svg class="hero-heart-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+    <h1 class="hero-title">Track Your Study<br>Progress Together 💜</h1>
+    <p class="hero-sub">Plan, focus and grow — together.</p>
   </div>
-  <div class="card">
-    <h3 style="margin-top:0">Subjects</h3>
-    <div class="row"><input id="sub-name" placeholder="New subject, e.g. Data Structures" class="grow">
+
+  <div class="card glasscard session-card" id="session-card">
+    <div class="session-top">
+      <span class="session-chip">${icon("activity", 15)}<span>Study Session</span>${active ? `<span class="live-tag ${active.status === "paused" ? "paused" : ""}">${active.status === "paused" ? "PAUSED" : "● LIVE"}</span>` : ""}</span>
+      <label class="focus-toggle"><span class="ft-label">⚡ Focus Mode</span>
+        <span class="switch"><input type="checkbox" id="focus-toggle"><span class="track"><span class="knob"></span></span></span>
+      </label>
+    </div>
+    <div class="session-flex">
+      <div class="ring-wrap ${active ? (active.status === "paused" ? "paused" : "live") : ""}" id="ring-wrap">
+        <svg class="tring" viewBox="0 0 200 200">
+          <circle class="tring-track" cx="100" cy="100" r="88" pathLength="100"/>
+          <circle class="tring-fg" id="ring-fg" cx="100" cy="100" r="88" pathLength="100"/>
+        </svg>
+        <div class="ring-center">
+          <span class="ring-sprout">${icon("journey", 22)}</span>
+          <div class="ring-time" id="ring-time">25:00</div>
+          <div class="ring-label" id="ring-label">Focus Time</div>
+        </div>
+      </div>
+      <div class="session-side">
+        ${active ? `
+          <div class="meta-chips">
+            <span class="badge">${esc(active.session_type)}</span>
+            ${active.subject_name ? `<span class="badge">${esc(active.subject_name)}</span>` : ""}
+            ${active.topic ? `<span class="badge">${esc(active.topic)}</span>` : ""}
+            ${active.goal ? `<span class="badge">🎯 ${esc(active.goal)}</span>` : ""}
+          </div>
+          ${active.status === "active" ? `<button class="cta-big" id="t-pause">⏸ Pause</button>` : `<button class="cta-big" id="t-resume">▶ Resume</button>`}
+          <button class="pink cta-secondary" id="t-end">✔ End session</button>
+          <div class="row">
+            <button class="secondary grow" id="t-deep">🌙 Deep Work</button>
+            <button class="secondary grow" id="t-discard">${icon("rotate", 15)} Reset</button>
+          </div>
+          <p class="small muted" style="margin:0">Timer is computed from stored start/pause timestamps — refresh or close the tab and it stays correct. Paused time never counts.</p>`
+        : `
+          <button class="cta-big" id="t-start">▶ Start Studying</button>
+          <button class="secondary" id="t-reset">↺ Reset</button>
+          <p class="small muted" style="margin:0">Pick a subject and a focus length, or tap a Quick Setup tile below to start instantly.</p>`}
+      </div>
+    </div>
+    ${active ? "" : `
+    <div class="mini-fields">
+      <span class="grow"><label>Subject</label><select id="s-subject"><option value="">— none —</option>${subjectOptions}</select></span>
+      <span class="grow"><label>Topic</label><input id="s-topic" placeholder="e.g. Binary Search Trees"></span>
+      <span class="grow"><label>Type</label><select id="s-type">
+        ${["Individual Study","Deep Work","Pomodoro","Study Date","Revision","Practice","Reading"].map(t => `<option>${t}</option>`).join("")}
+      </select></span>
+      <span class="grow"><label>Pomodoro preset</label><select id="s-pomo">
+        <option value="">—</option><option value="25/5">25 / 5</option><option value="50/10">50 / 10</option><option value="90/15">90 / 15</option>
+      </select></span>
+      <span class="grow mf-wide"><label>Goal for this session</label><input id="s-goal" placeholder="e.g. Finish 10 problems"></span>
+    </div>`}
+  </div>
+
+  <div class="card glasscard">
+    <h3 class="card-h">⚡ Quick Setup</h3>
+    <div class="qtiles">
+      <button class="qtile" data-quick="individual">
+        <span class="qicon q-green">${icon("book", 21)}</span>
+        <span><span class="qtitle">Individual Study</span><br><span class="qsub">Focus on your goals</span></span>
+        <span class="qchev">${icon("chevron", 18)}</span>
+      </button>
+      <button class="qtile" data-nav="studydate">
+        <span class="qicon q-pink">${icon("sharedvault", 21)}</span>
+        <span><span class="qtitle">Study Together</span><br><span class="qsub">With your partner</span></span>
+        <span class="qchev">${icon("chevron", 18)}</span>
+      </button>
+      <button class="qtile" data-quick="pomodoro">
+        <span class="qicon q-rose">${icon("goals", 21)}</span>
+        <span><span class="qtitle">Pomodoro</span><br><span class="qsub">25 min · Focus</span></span>
+        <span class="qchev">${icon("chevron", 18)}</span>
+      </button>
+      <button class="qtile" data-quick="custom">
+        <span class="qicon q-violet">${icon("plus", 21)}</span>
+        <span><span class="qtitle">Custom Session</span><br><span class="qsub">Set your own timer</span></span>
+        <span class="qchev">${icon("chevron", 18)}</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="card glasscard">
+    <div class="row" style="justify-content:space-between">
+      <h3 class="card-h" style="margin:0">📚 Subjects</h3>
+      <button class="add-btn add-toggle">+ Add</button>
+    </div>
+    <p class="small muted" style="margin:6px 0 12px">Manage your study subjects…</p>
+    <div class="row add-row" id="add-row">
+      <input id="sub-name" placeholder="New subject, e.g. Data Structures" class="grow">
       <input id="sub-color" type="color" value="#A78BFA" style="width:52px;padding:4px">
-      <button id="sub-add">Add</button></div>
-    ${subjects.map(s => `<div class="list-row"><span>● <span style="color:${esc(s.color)}">■</span> ${esc(s.name)}</span>
-      <span class="small muted">${fmtHours(s.total_seconds)} · ${s.session_count} sessions</span>
-      <button class="secondary" data-delsub="${s.id}">Delete</button></div>`).join("") || `<p class="muted small">No subjects yet.</p>`}
+      <button id="sub-add">Save subject</button>
+    </div>
+    <div class="chips">
+      ${subjects.map(s => `<span class="subject-chip"><span class="chip-dot" style="background:${esc(s.color || "#A78BFA")}"></span>${esc(s.name)}<span class="chip-meta">${fmtHours(s.total_seconds)} · ${s.session_count}</span><button class="chip-x" data-delsub="${s.id}" title="Remove subject">×</button></span>`).join("")}
+      <button class="subject-chip chip-add add-toggle">+ Add</button>
+    </div>
+    ${subjects.length ? "" : `<p class="muted small" style="margin-top:10px">No subjects yet — add your first one.</p>`}
   </div>
+
+  ${dash ? `
+  <div class="card glasscard stats-strip">
+    <div class="strip-cell"><span class="strip-ic">${icon("tracker", 19)}</span><div class="strip-num">${fmtHours(dash.mine.today_seconds)}</div><div class="strip-lab">Today</div></div>
+    <div class="strip-cell"><span class="strip-ic" style="color:var(--warning)">${icon("flame", 19)}</span><div class="strip-num">${dash.mine.streak_days} days</div><div class="strip-lab">Streak</div></div>
+    <div class="strip-cell"><span class="strip-ic" style="color:var(--accent2)">${icon("sharedvault", 19)}</span><div class="strip-num">${fmtHours(dash.partner ? dash.combined.total_seconds : dash.mine.total_seconds)}</div><div class="strip-lab">Together</div></div>
+    <div class="strip-cell"><span class="strip-ic" style="color:var(--success)">${icon("analytics", 19)}</span><div class="strip-num">Level ${stageIdx + 1}</div><div class="strip-lab">Shared Growth</div></div>
+  </div>` : ""}
+
   <div class="card">
     <h3 style="margin-top:0">Add a manual session</h3>
     <div class="row">
@@ -702,27 +792,84 @@ async function vTracker() {
   <div class="card">
     <h3 style="margin-top:0">History</h3>
     <div class="row"><input id="h-filter" placeholder="Filter by subject…" class="grow"></div>
-    <div id="history-list">
-    ${history.map(s => `<div class="list-row" data-subj="${esc(s.subject_name)}"><span>${esc(s.subject_name || "Study")} — ${esc(s.topic || s.session_type)}<br><span class="small muted">${new Date(s.started_at).toLocaleString()}</span></span><span>${fmtHMS(s.duration_seconds)}</span></div>`).join("") || `<p class="muted small">No completed sessions yet.</p>`}
+    <div id="history-list" class="anim-list">
+    ${history.map((s, i) => `<div class="list-row anim-row" style="--i:${i}" data-subj="${esc(s.subject_name)}"><span>${esc(s.subject_name || "Study")} — ${esc(s.topic || s.session_type)}<br><span class="small muted">${new Date(s.started_at).toLocaleString()}</span></span><span>${fmtHMS(s.duration_seconds)}</span></div>`).join("") || `<p class="muted small">No completed sessions yet.</p>`}
     </div>
+  </div>
   </div>`);
-  const tick = () => {
-    const el = $("#live-timer");
-    if (el && active) el.textContent = fmtHMS(sessionElapsed(active));
+  /* ---- ring + timer ---- */
+  const fg = $("#ring-fg"), timeEl = $("#ring-time"), labelEl = $("#ring-label"), wrap = $("#ring-wrap");
+  const setRing = (pct) => { if (fg) fg.style.strokeDashoffset = String(100 - Math.max(0, Math.min(100, pct))); };
+  const idleRing = () => {
+    const p = $("#s-pomo") ? $("#s-pomo").value : "";
+    const mins = p ? parseInt(p.split("/")[0], 10) : 25;
+    if (timeEl) timeEl.textContent = fmtMS(mins * 60);
+    if (labelEl) labelEl.textContent = "Focus Time";
+    setRing(100);
   };
-  if (active) { tick(); timerInterval = setInterval(tick, 1000); }
+  const tick = () => {
+    if (!active || !timeEl) return;
+    const el = sessionElapsed(active);
+    if (active.session_type === "Pomodoro" && pomoMins) {
+      const total = pomoMins * 60, remain = total - el;
+      if (remain >= 0) { timeEl.textContent = fmtMS(remain); labelEl.textContent = "Focus Time left"; setRing(el / total * 100); }
+      else { timeEl.textContent = fmtHMS(el); labelEl.textContent = "Focus complete · overtime"; setRing(100); }
+    } else {
+      timeEl.textContent = fmtHMS(el);
+      labelEl.textContent = active.status === "paused" ? "Paused" : active.session_type;
+      setRing((el % 3600) / 36);
+    }
+  };
+  if (active) { tick(); timerInterval = setInterval(tick, 1000); } else idleRing();
+  if ($("#s-pomo")) $("#s-pomo").onchange = idleRing;
+  /* ---- start / quick actions ---- */
+  const doStart = async (body) => {
+    const started = await api("/api/sessions/start", { method: "POST", body: JSON.stringify(body) });
+    if (body.pomodoro_preset) {
+      try { localStorage.setItem("duora_pomo_" + started.id, String(parseInt(body.pomodoro_preset.split("/")[0], 10))); } catch (_) {}
+    }
+    return started;
+  };
   const startBtn = $("#t-start");
   if (startBtn) startBtn.onclick = async () => {
     try {
       const sel = $("#s-subject");
-      await api("/api/sessions/start", { method: "POST", body: JSON.stringify({
+      const started = await doStart({
         subject_id: sel.value ? Number(sel.value) : null,
         topic: $("#s-topic").value, session_type: $("#s-type").value,
         pomodoro_preset: $("#s-pomo").value || null, goal: $("#s-goal").value,
-      })});
+      });
+      if ($("#focus-toggle") && $("#focus-toggle").checked) {
+        const act = await api("/api/sessions/active").catch(() => null);
+        if (act) { openDeepWork(act); return; }
+      }
       render();
     } catch (e) { toast(e.message); }
   };
+  const resetBtn = $("#t-reset");
+  if (resetBtn) resetBtn.onclick = () => {
+    ["s-topic", "s-goal"].forEach(id => { const n = document.getElementById(id); if (n) n.value = ""; });
+    const st = $("#s-type"); if (st) st.value = "Individual Study";
+    const sp = $("#s-pomo"); if (sp) sp.value = "";
+    const ss = $("#s-subject"); if (ss) ss.value = "";
+    idleRing(); toast("Session setup cleared");
+  };
+  document.querySelectorAll("[data-quick]").forEach((t) => {
+    t.onclick = async () => {
+      const kind = t.dataset.quick;
+      if (kind === "custom") {
+        const card = $("#session-card");
+        if (card) { card.scrollIntoView({ behavior: "smooth", block: "center" }); card.classList.remove("pulse-once"); void card.offsetWidth; card.classList.add("pulse-once"); }
+        setTimeout(() => { const n = $("#s-topic"); if (n) n.focus(); }, 480);
+        return;
+      }
+      try {
+        if (kind === "individual") await doStart({ session_type: "Individual Study" });
+        if (kind === "pomodoro") await doStart({ session_type: "Pomodoro", pomodoro_preset: "25/5" });
+        render();
+      } catch (e) { toast(e.message); }
+    };
+  });
   const wire = (id, action) => { const b = $(id); if (b) b.onclick = async () => { try { await api(`/api/sessions/${active.id}/${action}`, { method: "POST" }); render(); } catch (e) { toast(e.message); } }; };
   wire("#t-pause", "pause"); wire("#t-resume", "resume"); wire("#t-discard", "discard");
   const endBtn = $("#t-end");
@@ -735,7 +882,14 @@ async function vTracker() {
   };
   const deepBtn = $("#t-deep");
   if (deepBtn) deepBtn.onclick = () => openDeepWork(active);
-  $("#sub-add").onclick = async () => {
+  const ft = $("#focus-toggle");
+  if (ft && active) ft.onchange = () => { if (ft.checked) openDeepWork(active); };
+  /* ---- subjects ---- */
+  document.querySelectorAll(".add-toggle").forEach((b) => {
+    b.onclick = () => { const r = $("#add-row"); if (r) { r.classList.toggle("open"); const n = $("#sub-name"); if (n && r.classList.contains("open")) n.focus(); } };
+  });
+  const subAdd = $("#sub-add");
+  if (subAdd) subAdd.onclick = async () => {
     try {
       await api("/api/subjects", { method: "POST", body: JSON.stringify({ name: $("#sub-name").value, color: $("#sub-color").value }) });
       render();
@@ -761,6 +915,7 @@ async function vTracker() {
     });
   };
 }
+
 
 function openDeepWork(active) {
   const div = document.createElement("div");
