@@ -81,7 +81,6 @@ function renderAuth(mode = "login") {
   clearInterval(timerInterval); clearInterval(chatInterval);
   app.innerHTML = `
   <div class="cursor-glow" id="cursor-glow"></div>
-  <div class="cursor-dot" id="cursor-dot"></div>
   <div class="auth-page">
     <div class="auth-left">
       <div class="auth-brand">DUORA</div>
@@ -185,19 +184,17 @@ function initAuthFx() {
   try {
     if (!window.matchMedia("(pointer: fine)").matches) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const glow = $("#cursor-glow"), dot = $("#cursor-dot");
+    const glow = $("#cursor-glow");
     let mx = innerWidth / 2, my = innerHeight / 2, gx = mx, gy = my, raf = 0;
     const step = () => {
       gx += (mx - gx) * 0.16; gy += (my - gy) * 0.16;
       if (glow) glow.style.transform = `translate(${gx}px, ${gy}px) translate(-50%, -50%)`;
-      if (dot) dot.style.transform = `translate(${mx}px, ${my}px) translate(-50%, -50%)`;
       if (document.getElementById("cursor-glow")) raf = requestAnimationFrame(step);
     };
     addEventListener("mousemove", (e) => { mx = e.clientX; my = e.clientY; }, { passive: true });
     document.addEventListener("mouseover", (e) => {
       const hot = e.target.closest("a, button, input, .pill-field, .float-card");
       if (glow) glow.classList.toggle("hot", !!hot);
-      if (dot) dot.classList.toggle("hot", !!hot);
     });
     raf = requestAnimationFrame(step);
     const scene = $("#auth-scene"), right = $("#auth-right");
