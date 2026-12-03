@@ -80,35 +80,84 @@ function sessionElapsed(s, now = Date.now()) {
 function renderAuth(mode = "login") {
   clearInterval(timerInterval); clearInterval(chatInterval);
   app.innerHTML = `
-  <div class="auth-wrap">
-    <div style="text-align:center;margin-bottom:22px">
-      <div style="font-size:34px;font-weight:800;letter-spacing:3px">DUORA</div>
-      <div class="muted small">Two Minds. One Journey. Endless Growth.</div>
-    </div>
-    <div class="card">
-      <h2 style="margin-top:0">${mode === "login" ? "Welcome back" : "Create your account"}</h2>
-      ${mode === "register" ? `<label>Your name</label><input id="auth-name" placeholder="e.g. Aditya">` : ""}
-      <label>Email</label><input id="auth-email" type="email" placeholder="you@example.com">
-      <label>Password</label><input id="auth-pass" type="password" placeholder="6+ characters">
-      <div style="height:14px"></div>
-      <button id="auth-go" style="width:100%">${mode === "login" ? "Log in" : "Register"}</button>
-      <p class="small muted" style="text-align:center">
-        ${mode === "login"
-          ? `New to Duora? <a href="#" id="auth-switch">Create an account</a>`
-          : `Already have an account? <a href="#" id="auth-switch">Log in</a>`}
-      </p>
-      <div id="google-box">
-        <div style="display:flex;align-items:center;gap:10px;margin:14px 0">
-          <div style="flex:1;height:1px;background:var(--border,#2a2c44)"></div>
-          <span class="small muted">or</span>
-          <div style="flex:1;height:1px;background:var(--border,#2a2c44)"></div>
+  <div class="cursor-glow" id="cursor-glow"></div>
+  <div class="cursor-dot" id="cursor-dot"></div>
+  <div class="auth-page">
+    <div class="auth-left">
+      <div class="auth-brand">DUORA</div>
+      <div class="muted small" style="margin-bottom:34px">Two Minds. One Journey. Endless Growth.</div>
+      <h1 class="auth-title">${mode === "login" ? "Welcome back!" : "Join Duora!"}</h1>
+      <p class="auth-sub">Simplify your study routine and grow together with <b>Duora</b>. Get started for free.</p>
+      <div class="auth-form">
+        ${mode === "register" ? `<div class="pill-field rise"><span class="pf-icon">👤</span><input id="auth-name" placeholder="Your name"></div>` : ""}
+        <div class="pill-field rise"><span class="pf-icon">✉️</span><input id="auth-email" type="email" placeholder="Email"></div>
+        <div class="pill-field rise"><span class="pf-icon">🔒</span><input id="auth-pass" type="password" placeholder="Password (6+ characters)"><button type="button" class="eye-btn" id="pass-toggle" title="Show password">👁️</button></div>
+        ${mode === "login" ? `<div class="auth-row-end rise"><a href="#" id="forgot-link">Forgot Password?</a></div>` : ""}
+        <button id="auth-go" class="auth-cta magnetic rise">${mode === "login" ? "Login" : "Register"}</button>
+        <div class="auth-divider rise"><span>or continue with</span></div>
+        <div class="social-row rise">
+          <a href="/api/auth/google/start" id="google-go" class="social-btn" title="Continue with Google" aria-label="Continue with Google"><span class="g-letter">G</span></a>
         </div>
-        <a href="/api/auth/google/start" id="google-go" style="display:block;text-align:center;width:100%;padding:10px;border:1px solid var(--border,#2a2c44);border-radius:10px;color:inherit;text-decoration:none;font-weight:600">Continue with Google</a>
         <p class="small muted" id="google-note" style="text-align:center;display:none">Google login is not configured on this server yet.</p>
+        <p class="auth-switch-line rise">
+          ${mode === "login"
+            ? `Not a member? <a href="#" id="auth-switch">Register now</a>`
+            : `Already have an account? <a href="#" id="auth-switch">Log in</a>`}
+        </p>
+        <p class="small muted rise" style="text-align:center">Each partner registers their own account, then you connect with a one-time invite code.</p>
       </div>
-      <p class="small muted">Each partner registers their own account, then you connect with a one-time invite code.</p>
+    </div>
+    <div class="auth-right" id="auth-right">
+      <div class="auth-blob blob1"></div>
+      <div class="auth-blob blob2"></div>
+      <div class="auth-scene" id="auth-scene">
+        <svg viewBox="0 0 420 300" class="auth-svg" aria-hidden="true">
+          <path d="M60 70 C 120 10, 300 10, 360 70 C 400 110, 380 160, 330 150" fill="none" stroke="var(--accent2)" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 10" opacity="0.8"/>
+          <ellipse cx="210" cy="252" rx="130" ry="16" fill="var(--border)" opacity="0.5"/>
+          <g class="svg-figure">
+            <circle cx="168" cy="128" r="21" fill="#F2C09A"/>
+            <path d="M140 118 q28 -34 56 0 q-4 -26 -28 -26 q-24 0 -28 26" fill="#3A3358"/>
+            <path d="M128 205 q6 -55 40 -55 q34 0 40 55 q-40 12 -80 0" fill="var(--accent)"/>
+            <path d="M132 208 q38 14 76 0 l6 16 q-44 14 -88 0 z" fill="var(--accent)" opacity="0.85"/>
+            <rect x="150" y="168" width="36" height="26" rx="4" fill="#fff" opacity="0.92" transform="rotate(-6 168 181)"/>
+          </g>
+          <g class="svg-figure fig2">
+            <circle cx="256" cy="128" r="21" fill="#C68863"/>
+            <path d="M228 120 q28 -38 56 0 q0 -30 -28 -30 q-28 0 -28 30" fill="#191423"/>
+            <path d="M216 205 q6 -55 40 -55 q34 0 40 55 q-40 12 -80 0" fill="var(--accent2)"/>
+            <path d="M220 208 q38 14 76 0 l6 16 q-44 14 -88 0 z" fill="var(--accent2)" opacity="0.85"/>
+            <path d="M238 92 q18 -16 36 0 q-18 10 -36 0" fill="var(--success)"/>
+          </g>
+          <path d="M196 150 q14 -12 28 0 q-14 22 -28 0" fill="#F28B82"/>
+        </svg>
+        <div class="float-card fc1" data-depth="14">
+          <div class="fc-title">📚 Study Session</div>
+          <div class="fc-sub">Biology · Chapter 4</div>
+          <span class="badge">Live</span>
+        </div>
+        <div class="float-card fc2" data-depth="26">
+          <div class="fc-title">Pomodoro Focus</div>
+          <div class="ring-wrap">
+            <svg viewBox="0 0 44 44" class="ring"><circle cx="22" cy="22" r="19" fill="none" stroke="var(--border)" stroke-width="5"/><circle cx="22" cy="22" r="19" fill="none" stroke="var(--success)" stroke-width="5" stroke-linecap="round" stroke-dasharray="119.4" stroke-dashoffset="19" transform="rotate(-90 22 22)"/></svg>
+            <span class="ring-num">84%</span>
+          </div>
+        </div>
+        <div class="float-card fc3" data-depth="20">
+          <div class="fc-title">🌱 Your plant grew!</div>
+          <div class="fc-sub">+20 energy · 12-day streak 🔥</div>
+        </div>
+        <div class="float-avatar fa1" data-depth="34">😊</div>
+        <div class="float-avatar fa2" data-depth="30">🤓</div>
+      </div>
+      <h2 class="auth-hero-text">Make studying easier and<br>grow together with <span class="grad-text">Duora</span></h2>
+      <div class="auth-dots"><span></span><span class="on"></span><span></span></div>
     </div>
   </div>`;
+  const pt = $("#pass-toggle");
+  if (pt) pt.onclick = () => { const p = $("#auth-pass"); const show = p.type === "password"; p.type = show ? "text" : "password"; pt.textContent = show ? "🙈" : "👁️"; };
+  const fl = $("#forgot-link");
+  if (fl) fl.onclick = (e) => { e.preventDefault(); toast("Password reset by email isn't available yet — it's on the roadmap."); };
+  initAuthFx();
   $("#auth-switch").onclick = (e) => { e.preventDefault(); renderAuth(mode === "login" ? "register" : "login"); };
   fetch("/api/auth/providers").then(r => r.json()).then(pv => {
     if (!pv.google) {
@@ -128,6 +177,55 @@ function renderAuth(mode = "login") {
       await boot();
     } catch (err) { toast(err.message); }
   };
+}
+
+/* Auth-page motion: cursor glow follower, parallax tilt, magnetic CTA.
+   Pointer-fine devices only; respects prefers-reduced-motion. */
+function initAuthFx() {
+  try {
+    if (!window.matchMedia("(pointer: fine)").matches) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const glow = $("#cursor-glow"), dot = $("#cursor-dot");
+    let mx = innerWidth / 2, my = innerHeight / 2, gx = mx, gy = my, raf = 0;
+    const step = () => {
+      gx += (mx - gx) * 0.16; gy += (my - gy) * 0.16;
+      if (glow) glow.style.transform = `translate(${gx}px, ${gy}px) translate(-50%, -50%)`;
+      if (dot) dot.style.transform = `translate(${mx}px, ${my}px) translate(-50%, -50%)`;
+      if (document.getElementById("cursor-glow")) raf = requestAnimationFrame(step);
+    };
+    addEventListener("mousemove", (e) => { mx = e.clientX; my = e.clientY; }, { passive: true });
+    document.addEventListener("mouseover", (e) => {
+      const hot = e.target.closest("a, button, input, .pill-field, .float-card");
+      if (glow) glow.classList.toggle("hot", !!hot);
+      if (dot) dot.classList.toggle("hot", !!hot);
+    });
+    raf = requestAnimationFrame(step);
+    const scene = $("#auth-scene"), right = $("#auth-right");
+    if (scene && right) {
+      right.addEventListener("mousemove", (e) => {
+        const r = right.getBoundingClientRect();
+        const dx = (e.clientX - r.left) / r.width - 0.5, dy = (e.clientY - r.top) / r.height - 0.5;
+        scene.style.transform = `rotateY(${dx * 5}deg) rotateX(${-dy * 5}deg)`;
+        scene.querySelectorAll("[data-depth]").forEach((el) => {
+          const d = parseFloat(el.dataset.depth) || 10;
+          el.style.translate = `${-dx * d}px ${-dy * d}px`;
+        });
+      });
+      right.addEventListener("mouseleave", () => {
+        scene.style.transform = "";
+        scene.querySelectorAll("[data-depth]").forEach((el) => { el.style.translate = ""; });
+      });
+    }
+    const cta = $("#auth-go");
+    if (cta) {
+      cta.addEventListener("mousemove", (e) => {
+        const r = cta.getBoundingClientRect();
+        const dx = (e.clientX - r.left) / r.width - 0.5, dy = (e.clientY - r.top) / r.height - 0.5;
+        cta.style.translate = `${dx * 10}px ${dy * 6}px`;
+      });
+      cta.addEventListener("mouseleave", () => { cta.style.translate = ""; });
+    }
+  } catch (_) { /* motion is decorative only */ }
 }
 
 /* ------------------------------------------------------------ shell */
