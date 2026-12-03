@@ -316,49 +316,148 @@ function initCursorGrid() {
 
 /* ------------------------------------------------------------ shell */
 
+/* Lucide-style icons (inline SVG, stroke = currentColor, 24 viewBox). */
+const ICON_PATHS = {
+  dashboard: `<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>`,
+  tracker: `<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/>`,
+  calendar: `<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>`,
+  studydate: `<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>`,
+  vault: `<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>`,
+  sharedvault: `<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>`,
+  tasks: `<path d="m3 5 2 2 4-4"/><path d="m3 12 2 2 4-4"/><path d="m3 19 2 2 4-4"/><path d="M13 6h8M13 13h8M13 20h8"/>`,
+  goals: `<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>`,
+  analytics: `<path d="M3 3v18h18"/><path d="M8 17v-6M13 17V7M18 17v-3"/>`,
+  ai: `<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/><path d="M19 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8Z"/>`,
+  journey: `<path d="M7 20h10"/><path d="M12 20v-8"/><path d="M12 12a5 5 0 0 0-5-5 5 5 0 0 0 5 5Z"/><path d="M12 10a5 5 0 0 1 5-5 5 5 0 0 1-5 5Z"/>`,
+  notifications: `<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>`,
+  settings: `<path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3"/><path d="M14 2v4M8 10v4M16 18v4"/>`,
+  more: `<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>`,
+  x: `<path d="M18 6 6 18M6 6l12 12"/>`,
+  logout: `<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>`,
+  sun: `<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>`,
+  moon: `<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>`,
+  flame: `<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>`,
+};
+function icon(name, size = 20) {
+  return `<svg class="luc" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name] || ""}</svg>`;
+}
+/* Animated progress ring (pathLength-normalised, gradient stroke). */
+function ring(pct, center, sub, size = 96) {
+  const p = Math.max(0, Math.min(100, Math.round(pct)));
+  return `<div class="ringbox" style="--off:${100 - p}">
+    <svg viewBox="0 0 100 100" width="${size}" height="${size}">
+      <circle cx="50" cy="50" r="42" class="ring-bg" pathLength="100"/>
+      <circle cx="50" cy="50" r="42" class="ring-fg" pathLength="100"/>
+    </svg>
+    <div class="ring-center"><div class="ring-num2">${center}</div><div class="ring-sub">${sub}</div></div>
+  </div>`;
+}
+const RING_DEFS = `<svg width="0" height="0" style="position:absolute"><defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#A78BFA"/><stop offset="100%" stop-color="#F0A6CA"/></linearGradient></defs></svg>`;
+
 const NAV = [
-  ["dashboard", "🏠 Dashboard"], ["tracker", "⏱️ Study Tracker"], ["calendar", "📅 Calendar"],
-  ["studydate", "💞 Study Date"], ["vault", "🗄️ My Vault"], ["sharedvault", "🤝 Shared Vault"],
-  ["tasks", "✅ Tasks & Planner"], ["goals", "🎯 Goals & Challenges"], ["analytics", "📊 Analytics"],
-  ["ai", "🤖 AI Assistant"], ["journey", "🌱 Our Journey"], ["notifications", "🔔 Notifications"],
-  ["settings", "⚙️ Settings"],
+  ["dashboard", "Dashboard"], ["tracker", "Study Tracker"], ["calendar", "Calendar"],
+  ["studydate", "Study Date"], ["vault", "My Vault"], ["sharedvault", "Shared Vault"],
+  ["tasks", "Tasks & Planner"], ["goals", "Goals & Challenges"], ["analytics", "Analytics"],
+  ["ai", "AI Assistant"], ["journey", "Our Journey"], ["notifications", "Notifications"],
+  ["settings", "Settings"],
 ];
-const MOBILE_NAV = [["dashboard", "Home"], ["tracker", "Timer"], ["studydate", "Study Date"], ["vault", "Vault"], ["settings", "Settings"]];
+const MOBILE_NAV = [["dashboard", "Home"], ["tracker", "Timer"], ["studydate", "Study Date"], ["vault", "Vault"]];
 
 function shell(mainHtml) {
-  const unread = "";
+  const light = document.documentElement.dataset.theme === "light";
+  const initial = esc((me.user.name || "?").trim().charAt(0).toUpperCase() || "?");
   app.innerHTML = `
   <div class="layout">
-    <aside class="sidebar">
+    <aside class="sidebar glass">
       <div class="logo">DUORA</div>
       <div class="tagline">Two Minds. One Journey.<br>Endless Growth.</div>
-      ${NAV.map(([v, label]) => `<a class="navitem ${view === v ? "active" : ""}" data-nav="${v}">${label}</a>`).join("")}
-      <div style="margin-top:18px" class="small muted">
-        Signed in as<br><b style="color:var(--text)">${esc(me.user.name)}</b><br>
-        ${me.partner ? `Partner: <b style="color:var(--text)">${esc(me.partner.name)}</b>` : "No partner connected yet"}
+      <nav class="sidenav">
+      ${NAV.map(([v, label]) => `<a class="navitem ${view === v ? "active" : ""}" data-nav="${v}">${icon(v, 19)}<span>${label}</span></a>`).join("")}
+      </nav>
+      <div class="profile-chip">
+        <div class="avatar">${initial}</div>
+        <div class="profile-meta">
+          <div class="profile-name">${esc(me.user.name)}</div>
+          <div class="profile-sub">${me.partner ? `with ${esc(me.partner.name)} 💞` : "No partner yet"}</div>
+        </div>
+        <button class="icon-btn" id="theme-btn" title="${light ? "Dark" : "Light"} theme">${icon(light ? "moon" : "sun", 18)}</button>
+        <button class="icon-btn" id="logout-btn" title="Log out">${icon("logout", 18)}</button>
       </div>
-      <div style="height:10px"></div>
-      <button class="secondary" id="theme-btn">${document.documentElement.dataset.theme === "light" ? "🌙 Dark" : "☀️ Light"}</button>
-      <button class="secondary" id="logout-btn">Log out</button>
     </aside>
-    <main class="main">${mainHtml}</main>
-    <nav class="bottomnav">
-      ${MOBILE_NAV.map(([v, label]) => `<a data-nav="${v}" class="${view === v ? "active" : ""}">${label}</a>`).join("")}
+    <main class="main">
+      <header class="mobile-top glass">
+        <div class="mt-logo">DUORA</div>
+        <div class="mt-actions">
+          <button class="icon-btn" data-nav="notifications" title="Notifications">${icon("notifications", 20)}</button>
+          <button class="avatar avatar-btn" id="mt-avatar" title="Menu">${initial}</button>
+        </div>
+      </header>
+      ${mainHtml}
+    </main>
+    <nav class="bottomnav glass">
+      ${MOBILE_NAV.map(([v, label]) => `<a data-nav="${v}" class="${view === v ? "active" : ""}">${icon(v, 21)}<span>${label}</span></a>`).join("")}
+      <a id="more-btn" class="${["calendar","sharedvault","tasks","goals","analytics","ai","journey","notifications","settings"].includes(view) ? "active" : ""}">${icon("more", 21)}<span>More</span></a>
     </nav>
+    <div class="sheet-backdrop" id="sheet-backdrop"></div>
+    <div class="sheet glass" id="more-sheet" aria-hidden="true">
+      <div class="sheet-handle"></div>
+      <div class="sheet-profile">
+        <div class="avatar">${initial}</div>
+        <div class="profile-meta">
+          <div class="profile-name">${esc(me.user.name)}</div>
+          <div class="profile-sub">${esc(me.user.email)}${me.partner ? ` · with ${esc(me.partner.name)}` : ""}</div>
+        </div>
+        <button class="icon-btn" id="sheet-close" title="Close">${icon("x", 18)}</button>
+      </div>
+      <div class="sheet-grid">
+        ${NAV.map(([v, label]) => `<a class="sheet-tile ${view === v ? "active" : ""}" data-nav="${v}">${icon(v, 22)}<span>${label.replace(" & Challenges", "").replace("Tasks & ", "Tasks · ")}</span></a>`).join("")}
+      </div>
+      <div class="sheet-row">
+        <button class="secondary grow" id="theme-btn-m">${light ? "🌙 Dark theme" : "☀️ Light theme"}</button>
+        <button class="secondary grow" id="logout-btn-m">Log out</button>
+      </div>
+    </div>
   </div>`;
   document.querySelectorAll("[data-nav]").forEach((el) => {
     el.onclick = () => { view = el.dataset.nav; render(); };
   });
-  $("#logout-btn").onclick = () => {
-    token = ""; localStorage.removeItem("duora_token"); me = null; renderAuth();
-  };
-  $("#theme-btn").onclick = async () => {
+  const sheet = $("#more-sheet"), backdrop = $("#sheet-backdrop");
+  const openSheet = () => { sheet.classList.add("open"); backdrop.classList.add("open"); sheet.setAttribute("aria-hidden", "false"); };
+  const closeSheet = () => { sheet.classList.remove("open"); backdrop.classList.remove("open"); sheet.setAttribute("aria-hidden", "true"); };
+  $("#more-btn").onclick = openSheet;
+  const av = $("#mt-avatar"); if (av) av.onclick = openSheet;
+  $("#sheet-close").onclick = closeSheet;
+  backdrop.onclick = closeSheet;
+  const doLogout = () => { token = ""; localStorage.removeItem("duora_token"); me = null; renderAuth(); };
+  const doTheme = async () => {
     const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
     document.documentElement.dataset.theme = next;
     localStorage.setItem("duora_theme", next);
     try { await api("/api/me/preferences", { method: "PUT", body: JSON.stringify({ theme: next }) }); } catch {}
     render();
   };
+  $("#logout-btn").onclick = doLogout;
+  $("#logout-btn-m").onclick = doLogout;
+  $("#theme-btn").onclick = doTheme;
+  $("#theme-btn-m").onclick = doTheme;
+  wireSpotlight();
+}
+
+/* Magic-Bento style edge light: cards remember the pointer position and
+   glow along their border near it. One delegated listener, wired once. */
+function wireSpotlight() {
+  if (window.__spotWired) return;
+  window.__spotWired = true;
+  if (!window.matchMedia("(pointer: fine)").matches) return;
+  document.addEventListener("pointermove", (e) => {
+    const card = e.target.closest && e.target.closest(".card, .bento-card, .sheet-tile");
+    document.querySelectorAll(".spot-lit").forEach((el) => { if (el !== card) el.classList.remove("spot-lit"); });
+    if (!card) return;
+    const r = card.getBoundingClientRect();
+    card.style.setProperty("--mx", ((e.clientX - r.left) / r.width * 100).toFixed(1) + "%");
+    card.style.setProperty("--my", ((e.clientY - r.top) / r.height * 100).toFixed(1) + "%");
+    card.classList.add("spot-lit");
+  }, { passive: true });
 }
 
 async function boot() {
@@ -423,20 +522,36 @@ async function vDashboard() {
   shell(`
   <h1>Dashboard</h1>
   ${partnerBanner()}
-  <div class="grid">
-    <div class="card"><div class="stat-num">${fmtHours(d.mine.today_seconds)}</div><div class="stat-label">You today</div>
-      <div class="progress" style="margin-top:10px"><div style="width:${goalPct}%"></div></div>
-      <div class="small muted" style="margin-top:6px">${goalPct}% of your ${d.daily_goal_minutes} min daily goal</div></div>
-    <div class="card"><div class="stat-num">${fmtHours(d.mine.week_seconds)}</div><div class="stat-label">You this week · ${fmtHours(d.mine.month_seconds)} this month</div>
-      <div class="small muted" style="margin-top:8px">🔥 ${d.mine.streak_days}-day streak · ${d.mine.session_count} sessions total</div></div>
-    ${d.partner ? `<div class="card"><div class="stat-num">${fmtHours(d.partner.today_seconds)}</div><div class="stat-label">${esc(d.partner.user.name)} today</div>
+  ${RING_DEFS}
+  <div class="bento">
+    <div class="bento-card span2 ring-flex">
+      ${ring(goalPct, goalPct + "%", "daily goal")}
+      <div>
+        <div class="stat-num">${fmtHours(d.mine.today_seconds)}</div>
+        <div class="stat-label">You today · goal ${d.daily_goal_minutes} min</div>
+        <div class="small muted" style="margin-top:8px">${fmtHours(d.mine.week_seconds)} this week · ${fmtHours(d.mine.month_seconds)} this month<br>${d.mine.session_count} sessions total</div>
+      </div>
+    </div>
+    <div class="bento-card ring-flex">
+      ${ring(Math.min(100, d.mine.streak_days / 30 * 100), d.mine.streak_days + "", "day streak", 76)}
+      <div>
+        <div class="stat-num" style="font-size:22px">Keep it burning</div>
+        <div class="stat-label">30-day streak ring</div>
+      </div>
+    </div>
+    ${d.partner ? `<div class="bento-card"><div class="stat-num">${fmtHours(d.partner.today_seconds)}</div><div class="stat-label">${esc(d.partner.user.name)} today</div>
       <div class="small muted" style="margin-top:8px">🔥 ${d.partner.streak_days}-day streak · ${fmtHours(d.partner.total_seconds)} all time</div></div>
-    <div class="card"><div class="stat-num">${fmtHours(d.combined.total_seconds)}</div><div class="stat-label">Combined together</div>
+    <div class="bento-card"><div class="stat-num">${fmtHours(d.combined.total_seconds)}</div><div class="stat-label">Combined together</div>
       <div class="small muted" style="margin-top:8px">${fmtHours(d.combined.week_seconds)} this week · ${d.combined.session_count} sessions</div></div>` :
-    `<div class="card"><div class="stat-num">—</div><div class="stat-label">Partner</div><div class="small muted">Connect with your partner to see combined progress.</div></div>`}
-    <div class="card"><div class="stat-num">${plant.stage.split(" ")[0] === "Seed" && !plant.connected ? "🌰" : ["🌰","🌱","🌿","🪴","🌸","🌳","🏡"][["Seed","Sprout","Seedling","Young plant","Blooming","Flourishing","Garden"].indexOf(plant.stage)] || "🌱"} ${plant.energy}</div>
-      <div class="stat-label">Shared plant — ${esc(plant.stage)}</div>
-      <div class="small muted" style="margin-top:8px">⭐ ${ach.points} points · ${ach.catalogue.filter(a => a.unlocked).length}/${ach.catalogue.length} achievements</div></div>
+    `<div class="bento-card span2"><div class="stat-num">—</div><div class="stat-label">Partner</div><div class="small muted">Connect with your partner to see combined progress.</div></div>`}
+    <div class="bento-card span2 ring-flex">
+      ${ring(Math.round(100 * ach.catalogue.filter(a => a.unlocked).length / Math.max(1, ach.catalogue.length)), ach.catalogue.filter(a => a.unlocked).length + "/" + ach.catalogue.length, "achievements", 76)}
+      <div>
+        <div class="stat-num" style="font-size:24px">${plant.stage.split(" ")[0] === "Seed" && !plant.connected ? "🌰" : ["🌰","🌱","🌿","🪴","🌸","🌳","🏡"][["Seed","Sprout","Seedling","Young plant","Blooming","Flourishing","Garden"].indexOf(plant.stage)] || "🌱"} ${plant.energy} energy</div>
+        <div class="stat-label">Shared plant — ${esc(plant.stage)}</div>
+        <div class="small muted" style="margin-top:6px">⭐ ${ach.points} points earned together</div>
+      </div>
+    </div>
   </div>
   <div class="card"><h3 style="margin-top:0">Your subjects</h3>${subjectBars}</div>
   <div class="card"><h3 style="margin-top:0">Last 26 weeks</h3><div class="heatmap">${heat}</div>
