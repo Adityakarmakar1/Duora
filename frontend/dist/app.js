@@ -1179,6 +1179,7 @@ async function vTracker() {
     <div class="session-flex">
       <div class="ring-wrap ${active ? (active.status === "paused" ? "paused" : "live") : ""}" id="ring-wrap">
         <div id="crystal-ball" class="crystalized-ball" aria-hidden="true"></div>
+        <div class="ring-veil" aria-hidden="true"></div>
         <svg class="tring" viewBox="0 0 200 200">
           <circle class="tring-track" cx="100" cy="100" r="88" pathLength="100"/>
           <circle class="tring-fg" id="ring-fg" cx="100" cy="100" r="88" pathLength="100"/>
@@ -1561,7 +1562,10 @@ async function vTracker() {
  * intact. The OGL calls are replaced by a minimal raw-WebGL2 layer, and
  * React mount/unmount became init/dispose on the tracker ring. Pausing a
  * session drives the component's own `paused` setting via the ring's
- * class, exactly as the prop would.
+ * class, exactly as the prop would. One deviation, at the owner's
+ * request: the intensity props are tuned down from the plasma defaults
+ * (glow 0.5, haze 0.38, flares 0.45, crackle 0.7) because at ring size
+ * the stock brightness blows out to white and hides the timer digits.
  * ------------------------------------------------------------------ */
 const initCrystalBall = (() => {
 const BALL_PRESETS = {
@@ -2496,10 +2500,10 @@ return function initCrystalBall(container, wrapEl) {
     light: false,
     palette: buildPalette(parseColor(base.color, [0.95, 0.36, 0.82]), false),
     size: 0.7,
-    strands: base.strands, crackle: base.crackle, flares: base.flares, glow: base.glow,
+    strands: base.strands, crackle: 0.7, flares: 0.45, glow: 0.5,
     sparks: base.sparks, particleCount: base.particleCount, fill: base.fill,
     motion: base.motion, particleShape: base.particleShape, depth: base.depth,
-    sway: base.sway, twinkle: base.twinkle, haze: base.haze, dustSpeed: base.dustSpeed,
+    sway: base.sway, twinkle: base.twinkle, haze: 0.38, dustSpeed: base.dustSpeed,
     speed: 1, interactive: true, hoverStrength: 0.7, intro: true, paused: false
   };
   const canvas = document.createElement("canvas");
