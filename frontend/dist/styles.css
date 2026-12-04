@@ -1047,3 +1047,21 @@ label > input[type="checkbox"]:checked::after { transform: translateX(18px); bac
 .dial-actions button { backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 .dial-head { color: rgba(244,242,250,.62); }
 .dial-unit { color: rgba(244,242,250,.6); }
+
+/* Dial fine steppers: round liquid-glass buttons, ±1 minute */
+.dial-stepper { display: flex; align-items: center; justify-content: center; gap: 18px; margin-top: 16px; }
+.dial-step {
+  width: 48px; height: 48px; border-radius: 50%; flex: 0 0 auto;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 25px; font-weight: 300; line-height: 1; color: #fff;
+  border: 1.5px solid rgba(255, 255, 255, .4);
+  background: linear-gradient(160deg, rgba(255,255,255,.26), rgba(255,255,255,.06));
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.55), inset 0 -8px 14px rgba(20,12,40,.22), 0 10px 22px -8px rgba(0,0,0,.6);
+  cursor: url("/static/cursor-hand.png") 10 1, pointer;
+  -webkit-tap-highlight-color: transparent; touch-action: none;
+  user-select: none; -webkit-user-select: none;
+  transition: border-color .2s ease;
+  will-change: transform;
+}
+.dial-step:hover { border-color: rgba(255, 255, 255, .68); }
