@@ -2280,63 +2280,392 @@ async function vRoom(room) {
 }
 
 
+/* ------------------------------------------------ Tasks & Planner (neon redesign)
+   Inspired by the owner's reference: hero with a night-sky couple scene,
+   quick-add bar, filter chips, task rows with big round checkboxes, a
+   mini month calendar dotted from real deadlines/exam dates, quick
+   actions and a productivity ring. Every number is computed from the
+   real tasks/exams/analytics APIs — the backend has no task
+   "categories", so the chips are real filters (Open/Done/Shared/
+   Personal/High priority), not invented labels. All classes are
+   tasks-prefixed to avoid collisions with other pages. */
+let tasksState = { tasks: [], exams: [], filter: "all", sort: "due", query: "", cal: null, selDay: null, streak: 0, studySecs: 0 };
+
+function tasksDayKey(d) {
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+function fmtDeadline(iso) {
+  if (!iso) return "No deadline";
+  const d = new Date(iso);
+  if (isNaN(d)) return "No deadline";
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const tmr = new Date(today); tmr.setDate(tmr.getDate() + 1);
+  const day = new Date(d); day.setHours(0, 0, 0, 0);
+  let label;
+  if (day.getTime() === today.getTime()) label = "Today";
+  else if (day.getTime() === tmr.getTime()) label = "Tomorrow";
+  else label = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const hasTime = d.getHours() !== 0 || d.getMinutes() !== 0;
+  return "📅 " + label + (hasTime ? " · " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "");
+}
+const TASKS_SUBJ_HUES = [
+  "linear-gradient(140deg,#A78BFA,#7C3AED)", "linear-gradient(140deg,#60A5FA,#2563EB)",
+  "linear-gradient(140deg,#F0A6CA,#DB2777)", "linear-gradient(140deg,#34D399,#059669)",
+  "linear-gradient(140deg,#FBBF24,#D97706)", "linear-gradient(140deg,#2DD4BF,#0D9488)",
+];
+function tasksSubjHue(name) {
+  let h = 0; for (const c of String(name)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return TASKS_SUBJ_HUES[h % TASKS_SUBJ_HUES.length];
+}
+function tasksVisible() {
+  let rows = [...tasksState.tasks];
+  const q = tasksState.query.trim().toLowerCase();
+  if (q) rows = rows.filter(t => (t.title + " " + (t.subject_name || "")).toLowerCase().includes(q));
+  if (tasksState.selDay) rows = rows.filter(t => t.deadline && tasksDayKey(new Date(t.deadline)) === tasksState.selDay);
+  const f = tasksState.filter;
+  if (f === "open") rows = rows.filter(t => !t.done);
+  else if (f === "done") rows = rows.filter(t => t.done);
+  else if (f === "shared") rows = rows.filter(t => t.shared);
+  else if (f === "personal") rows = rows.filter(t => !t.shared);
+  else if (f === "high") rows = rows.filter(t => t.priority === "high");
+  const prioRank = { high: 0, medium: 1, low: 2 };
+  const s = tasksState.sort;
+  rows.sort((a, b) => {
+    if (a.done !== b.done) return a.done ? 1 : -1; // open first, done sink
+    if (s === "priority") return (prioRank[a.priority] ?? 1) - (prioRank[b.priority] ?? 1);
+    if (s === "newest") return new Date(b.created_at) - new Date(a.created_at);
+    if (s === "title") return String(a.title).localeCompare(String(b.title));
+    // due: earliest deadline first, no-deadline last
+    const da = a.deadline ? new Date(a.deadline).getTime() : Infinity;
+    const db = b.deadline ? new Date(b.deadline).getTime() : Infinity;
+    return da - db;
+  });
+  return rows;
+}
+
 async function vTasks() {
   shell(`<h1>Tasks & Planner</h1><div class="card">Loading…</div>`);
-  const [tasks, exams] = await Promise.all([api("/api/tasks"), api("/api/exams")]);
+  const [tasks, exams, analytics] = await Promise.all([
+    api("/api/tasks"), api("/api/exams"),
+    api("/api/analytics").catch(() => null),
+  ]);
+  const now = new Date();
+  tasksState = {
+    tasks, exams, filter: "all", sort: "due", query: "", selDay: null,
+    cal: new Date(now.getFullYear(), now.getMonth(), 1),
+    streak: analytics && analytics.mine ? analytics.mine.streak_days || 0 : 0,
+    studySecs: analytics && analytics.mine ? analytics.mine.total_seconds || 0 : 0,
+  };
   shell(`
-  <h1>Tasks & Planner</h1>
-  <div class="card">
-    <h3 style="margin-top:0">Add a task</h3>
-    <div class="row">
-      <input id="t-title" placeholder="Task title" class="grow">
-      <input id="t-subject" placeholder="Subject" style="width:150px">
-      <select id="t-priority" style="width:110px"><option>low</option><option selected>medium</option><option>high</option></select>
-      <input id="t-deadline" type="date" style="width:160px">
-      <label style="margin:0"><input type="checkbox" id="t-shared" style="width:auto"> Shared</label>
-      <button id="t-add">Add task</button>
+  <div class="tasks-page">
+    <div class="tasks-hero">
+      <span class="spark" style="top:18%;left:52%;--dl:.2s"></span>
+      <span class="spark" style="top:64%;left:44%;--dl:1.3s"></span>
+      <span class="spark" style="top:30%;left:66%;--dl:2.1s"></span>
+      <div class="tasks-hero-text">
+        <h1 class="tasks-title"><span class="tasks-title-icon"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>Tasks &amp; Planner</h1>
+        <p class="tasks-sub">Plan smarter, achieve together. 💜</p>
+      </div>
+      <svg class="tasks-scene" viewBox="0 0 300 120" aria-hidden="true" preserveAspectRatio="xMidYMax slice">
+        <defs>
+          <linearGradient id="tsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7C3AED" stop-opacity="0"/><stop offset="1" stop-color="#7C3AED" stop-opacity=".28"/></linearGradient>
+          <linearGradient id="taurora" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#F0A6CA" stop-opacity="0"/><stop offset=".5" stop-color="#C084FC" stop-opacity=".55"/><stop offset="1" stop-color="#818CF8" stop-opacity="0"/></linearGradient>
+        </defs>
+        <rect x="0" y="0" width="300" height="120" fill="url(#tsky)"/>
+        <path d="M0 34 C 70 6, 150 40, 220 16 C 260 4, 290 14, 300 10 L300 44 C 220 58, 120 30, 0 52 Z" fill="url(#taurora)"/>
+        <circle cx="42" cy="20" r="1.6" fill="#fff" opacity=".9"/><circle cx="120" cy="12" r="1.2" fill="#fff" opacity=".7"/>
+        <circle cx="205" cy="26" r="1.4" fill="#fff" opacity=".8"/><circle cx="268" cy="40" r="1.1" fill="#fff" opacity=".6"/>
+        <circle cx="86" cy="38" r="1" fill="#fff" opacity=".55"/><circle cx="160" cy="44" r="1" fill="#fff" opacity=".5"/>
+        <path d="M0 96 L52 66 L104 88 L150 60 L206 90 L252 70 L300 92 L300 120 L0 120 Z" fill="#241243" opacity=".85"/>
+        <path d="M0 108 L70 84 L140 102 L214 82 L300 104 L300 120 L0 120 Z" fill="#180B30"/>
+        <g fill="#0E061E">
+          <rect x="196" y="34" width="2.6" height="30" rx="1.3"/>
+          <path d="M198.6 35 L214 39.5 L198.6 44 Z" fill="#F0A6CA"/>
+          <circle cx="168" cy="66" r="6.4"/><path d="M156 92 q2-20 12-20 q10 0 12 20 q-12 3.4-24 0 Z"/>
+          <circle cx="188" cy="67" r="5.8"/><path d="M177 92 q2-19 11-19 q9 0 11 19 q-11 3.2-22 0 Z"/>
+          <path d="M150 94 q30-6 56 0 l0 4 q-26-5-56 0 Z"/>
+        </g>
+        <path d="M120 30 q3.4-4.6 8 0 q-4 4.4-8 0" fill="#F0A6CA" opacity=".9"/>
+      </svg>
     </div>
-  </div>
-  <div class="card"><h3 style="margin-top:0">Tasks</h3>
-    ${tasks.map(t => `<div class="list-row">
-      <span><input type="checkbox" data-task="${t.id}" ${t.done ? "checked" : ""} style="width:auto"> ${t.done ? "<s>" : ""}${esc(t.title)}${t.done ? "</s>" : ""}
-      <span class="small muted">${t.shared ? "· shared" : ""} ${t.subject_name ? "· " + esc(t.subject_name) : ""} ${t.deadline ? "· due " + new Date(t.deadline).toLocaleDateString() : ""}</span></span>
-      <span class="row"><span class="badge">${esc(t.priority)}</span>${t.user_id === me.user.id ? `<button class="secondary" data-deltask="${t.id}">Delete</button>` : ""}</span></div>`).join("") || `<p class="muted small">No tasks yet.</p>`}
-  </div>
-  <div class="card">
-    <h3 style="margin-top:0">Exams</h3>
-    <div class="row">
-      <input id="e-name" placeholder="Exam name" class="grow">
-      <input id="e-date" type="date" style="width:170px">
-      <input id="e-syllabus" type="number" min="0" max="100" placeholder="% done" style="width:100px">
-      <button id="e-add">Add exam</button>
+
+    <div class="tasks-addbar">
+      <span class="tasks-addbar-spark">✨</span>
+      <input id="t-title" placeholder="Add a new task… (e.g. Finish DSA problems)">
+      <button id="t-add" class="tasks-send" title="Add task" aria-label="Add task"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M3.4 20.4 21.8 12 3.4 3.6 3.3 10.1 14.9 12 3.3 13.9Z"/></svg></button>
     </div>
-    ${exams.map(e => `<div class="list-row"><span>📝 <b>${esc(e.name)}</b></span>
-      <span class="row"><span class="badge">${e.days_left} days left</span>
-      <input type="number" min="0" max="100" value="${e.syllabus_percent}" data-syllabus="${e.id}" style="width:76px" title="Syllabus %">
-      <button class="secondary" data-delexam="${e.id}">Delete</button></span></div>`).join("") || `<p class="muted small">No exams yet.</p>`}
-  </div>
-  <div class="card">
-    <h3 style="margin-top:0">Weekly planner</h3>
-    <p class="small muted">Your open tasks by due date this week. For a generated day-by-day plan to an exam, use the AI Study Planner in the AI Assistant.</p>
-    ${tasks.filter(t => !t.done).map(t => `<div class="list-row"><span>${esc(t.title)}</span><span class="small muted">${t.deadline ? new Date(t.deadline).toLocaleDateString() : "No deadline"}</span></div>`).join("") || `<p class="muted small">Nothing scheduled.</p>`}
+    <div class="tasks-details">
+      <input id="t-subject" placeholder="Subject (optional)">
+      <select id="t-priority" aria-label="Priority"><option value="low">Low priority</option><option value="medium" selected>Medium priority</option><option value="high">High priority</option></select>
+      <input id="t-deadline" type="date" aria-label="Deadline">
+      <label class="tasks-shared-label"><input type="checkbox" id="t-shared" style="width:auto"> Shared with partner</label>
+    </div>
+
+    <div class="tasks-searchrow">
+      <div class="tasks-search"><span>🔍</span><input id="t-search" placeholder="Search tasks, notes…"></div>
+      <select id="t-sort" aria-label="Sort tasks">
+        <option value="due">Sort by: Due Date</option>
+        <option value="priority">Sort by: Priority</option>
+        <option value="newest">Sort by: Newest</option>
+        <option value="title">Sort by: Title A–Z</option>
+      </select>
+    </div>
+
+    <div class="tasks-chips" id="t-chips"></div>
+
+    <div class="tasks-main-grid">
+      <div class="tasks-list-card">
+        <div id="t-selday" class="tasks-selday" style="display:none"></div>
+        <div id="t-list"></div>
+      </div>
+      <div class="tasks-cal-card" id="t-cal"></div>
+    </div>
+
+    <div class="tasks-bottom-grid">
+      <div class="tasks-actions-card">
+        <h3 class="tasks-card-title">Quick Actions</h3>
+        <div class="tasks-actions">
+          <button class="tasks-action" id="ta-task"><span class="tasks-action-ic" style="background:linear-gradient(140deg,#A78BFA,#7C3AED)">⚡</span>Add Task</button>
+          <button class="tasks-action" id="ta-event"><span class="tasks-action-ic" style="background:linear-gradient(140deg,#60A5FA,#2563EB)">📅</span>Add Event</button>
+          <button class="tasks-action" id="ta-exam"><span class="tasks-action-ic" style="background:linear-gradient(140deg,#F0A6CA,#DB2777)">🎓</span>Add Exam</button>
+          <button class="tasks-action" id="ta-date"><span class="tasks-action-ic" style="background:linear-gradient(140deg,#34D399,#059669)">💚</span>Add Study Date</button>
+        </div>
+      </div>
+      <div class="tasks-prod-card">
+        <h3 class="tasks-card-title">Your Productivity</h3>
+        <div class="tasks-prod" id="t-prod"></div>
+      </div>
+    </div>
+
+    <div class="tasks-exams-card" id="tasks-exams">
+      <h3 class="tasks-card-title">Exams</h3>
+      <div class="tasks-exam-add">
+        <input id="e-name" placeholder="Exam name" class="grow">
+        <input id="e-date" type="date" aria-label="Exam date">
+        <input id="e-syllabus" type="number" min="0" max="100" placeholder="% done" aria-label="Syllabus percent done">
+        <button id="e-add" class="tasks-exam-addbtn">Add exam</button>
+      </div>
+      <div id="t-exams"></div>
+    </div>
   </div>`);
-  $("#t-add").onclick = async () => {
+  renderTasksChips();
+  renderTasksList();
+  renderTasksCal();
+  renderTasksProd();
+  renderTasksExams();
+  wireTasksPage();
+}
+
+function renderTasksChips() {
+  const el = $("#t-chips");
+  if (!el) return;
+  const ts = tasksState.tasks;
+  const defs = [
+    ["all", "All", ts.length],
+    ["open", "Open", ts.filter(t => !t.done).length],
+    ["done", "Done", ts.filter(t => t.done).length],
+    ["personal", "Personal", ts.filter(t => !t.shared).length],
+    ["shared", "Shared", ts.filter(t => t.shared).length],
+    ["high", "🔥 High", ts.filter(t => t.priority === "high").length],
+  ];
+  el.innerHTML = defs.map(([k, label, n]) =>
+    `<button class="tasks-chip ${tasksState.filter === k ? "on" : ""}" data-tfilter="${k}">${label} <span class="tasks-chip-n">${n}</span></button>`).join("");
+  el.querySelectorAll("[data-tfilter]").forEach(c => c.onclick = () => {
+    tasksState.filter = c.dataset.tfilter;
+    renderTasksChips(); renderTasksList(); wireTasksBounce();
+  });
+}
+
+function taskRowHtml(t) {
+  const mine = t.user_id === me.user.id;
+  const prio = t.priority === "high"
+    ? `<span class="tasks-prio prio-high">🔥 High</span>`
+    : t.priority === "low"
+      ? `<span class="tasks-prio prio-low">● Low</span>`
+      : `<span class="tasks-prio prio-med">● Medium</span>`;
+  const cat = t.shared
+    ? `<span class="tasks-cat" style="background:linear-gradient(140deg,#34D399,#059669)">Shared</span>`
+    : t.subject_name
+      ? `<span class="tasks-cat" style="background:${tasksSubjHue(t.subject_name)}">${esc(t.subject_name)}</span>`
+      : `<span class="tasks-cat tasks-cat-personal">Personal</span>`;
+  return `<div class="tasks-row ${t.done ? "done" : ""}" data-trow="${t.id}">
+    <button class="tasks-check ${t.done ? "checked" : ""}" data-tasktoggle="${t.id}" title="${t.done ? "Mark as not done" : "Mark as done"}" aria-label="Toggle done">${t.done ? "✓" : ""}</button>
+    <span class="tasks-row-main">
+      <span class="tasks-row-title">${esc(t.title)}</span>
+      <span class="tasks-row-meta">${cat}<span class="tasks-due ${t.deadline && !t.done && new Date(t.deadline) < new Date() ? "overdue" : ""}">${fmtDeadline(t.deadline)}</span>${prio}</span>
+    </span>
+    ${mine ? `<button class="tasks-del" data-deltask="${t.id}" title="Delete task" aria-label="Delete task">🗑️</button>` : `<span class="tasks-owner" title="Your partner's task">💜</span>`}
+  </div>`;
+}
+
+function renderTasksList() {
+  const el = $("#t-list");
+  if (!el) return;
+  const rows = tasksVisible();
+  el.innerHTML = rows.map(taskRowHtml).join("") ||
+    `<p class="muted small" style="padding:18px;margin:0">${tasksState.tasks.length ? "Nothing matches this filter." : "No tasks yet — add your first one above."}</p>`;
+  const sd = $("#t-selday");
+  if (sd) {
+    if (tasksState.selDay) {
+      const d = new Date(tasksState.selDay + "T12:00:00");
+      sd.style.display = "flex";
+      sd.innerHTML = `<span>📅 Showing tasks due <b>${d.toLocaleDateString("en-US", { month: "long", day: "numeric" })}</b></span><button class="tasks-selday-x" id="t-selday-clear">✕ Show all</button>`;
+      $("#t-selday-clear").onclick = () => { tasksState.selDay = null; renderTasksList(); renderTasksCal(); wireTasksBounce(); };
+    } else sd.style.display = "none";
+  }
+  wireTaskRows();
+}
+
+function renderTasksCal() {
+  const el = $("#t-cal");
+  if (!el) return;
+  const cur = tasksState.cal;
+  const year = cur.getFullYear(), month = cur.getMonth();
+  const first = new Date(year, month, 1);
+  const startOffset = (first.getDay() + 6) % 7; // Monday start
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const todayKey = tasksDayKey(new Date());
+  const taskDays = new Set(tasksState.tasks.filter(t => t.deadline).map(t => tasksDayKey(new Date(t.deadline))));
+  const examDays = new Set(tasksState.exams.map(e => tasksDayKey(new Date(e.exam_date))));
+  let cells = "";
+  for (let i = 0; i < startOffset; i++) cells += `<span class="tasks-cal-cell empty"></span>`;
+  for (let d = 1; d <= daysInMonth; d++) {
+    const key = tasksDayKey(new Date(year, month, d));
+    const dots = `${taskDays.has(key) ? '<i class="dot dot-task"></i>' : ""}${examDays.has(key) ? '<i class="dot dot-exam"></i>' : ""}`;
+    cells += `<button class="tasks-cal-cell ${key === todayKey ? "today" : ""} ${tasksState.selDay === key ? "selected" : ""}" data-calday="${key}"><span>${d}</span><span class="tasks-cal-dots">${dots}</span></button>`;
+  }
+  el.innerHTML = `
+    <div class="tasks-cal-head">
+      <span class="tasks-cal-title">📅 ${first.toLocaleDateString("en-US", { month: "long", year: "numeric" })}</span>
+      <span class="tasks-cal-nav"><button id="t-cal-prev" title="Previous month">‹</button><button id="t-cal-next" title="Next month">›</button></span>
+    </div>
+    <div class="tasks-cal-week">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(d => `<span>${d}</span>`).join("")}</div>
+    <div class="tasks-cal-grid">${cells}</div>
+    <div class="tasks-cal-legend"><span><i class="dot dot-task"></i> Task due</span><span><i class="dot dot-exam"></i> Exam</span><span class="small muted">Tap a day to filter</span></div>`;
+  $("#t-cal-prev").onclick = () => { tasksState.cal = new Date(year, month - 1, 1); renderTasksCal(); wireTasksBounce(); };
+  $("#t-cal-next").onclick = () => { tasksState.cal = new Date(year, month + 1, 1); renderTasksCal(); wireTasksBounce(); };
+  el.querySelectorAll("[data-calday]").forEach(b => b.onclick = () => {
+    tasksState.selDay = tasksState.selDay === b.dataset.calday ? null : b.dataset.calday;
+    renderTasksCal(); renderTasksList(); wireTasksBounce();
+  });
+}
+
+function renderTasksProd() {
+  const el = $("#t-prod");
+  if (!el) return;
+  const total = tasksState.tasks.length;
+  const done = tasksState.tasks.filter(t => t.done).length;
+  const pct = total ? Math.round(done / total * 100) : 0;
+  const C = 2 * Math.PI * 40;
+  const hrs = tasksState.studySecs / 3600;
+  const hrsTxt = hrs >= 10 ? hrs.toFixed(1) : hrs.toFixed(1);
+  el.innerHTML = `
+    <div class="tasks-ringbox">
+      <svg viewBox="0 0 100 100" class="tasks-ring">
+        <circle cx="50" cy="50" r="40" class="tasks-ring-bg"/>
+        <circle cx="50" cy="50" r="40" class="tasks-ring-fg" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C * (1 - pct / 100)).toFixed(1)}"/>
+      </svg>
+      <div class="tasks-ring-center"><b>${pct}%</b><small>Tasks Done</small></div>
+    </div>
+    <div class="tasks-prod-stats">
+      <div class="tasks-prod-row"><span class="tasks-prod-ic" style="background:linear-gradient(140deg,#34D399,#059669)">✔</span><span><b>${done} / ${total}</b> Tasks Done</span></div>
+      <div class="tasks-prod-row"><span class="tasks-prod-ic" style="background:linear-gradient(140deg,#FB923C,#EA580C)">🔥</span><span><b>${tasksState.streak}</b> Day Study Streak</span></div>
+      <div class="tasks-prod-row"><span class="tasks-prod-ic" style="background:linear-gradient(140deg,#60A5FA,#2563EB)">⏱</span><span><b>${hrsTxt}h</b> Study Time</span></div>
+    </div>`;
+}
+
+function renderTasksExams() {
+  const el = $("#t-exams");
+  if (!el) return;
+  el.innerHTML = tasksState.exams.map(e => `
+    <div class="tasks-exam-row">
+      <span class="tasks-exam-main"><b>📝 ${esc(e.name)}</b>
+        <span class="small muted">${new Date(e.exam_date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</span></span>
+      <span class="badge">${e.days_left} days left</span>
+      <span class="tasks-exam-prog"><span class="tasks-exam-bar"><i style="width:${e.syllabus_percent}%"></i></span>
+        <input type="number" min="0" max="100" value="${e.syllabus_percent}" data-syllabus="${e.id}" title="Syllabus % done" aria-label="Syllabus percent done"><span class="small muted">% syllabus</span></span>
+      <button class="tasks-del" data-delexam="${e.id}" title="Delete exam" aria-label="Delete exam">🗑️</button>
+    </div>`).join("") || `<p class="muted small" style="margin:4px 0 0">No exams yet.</p>`;
+  el.querySelectorAll("[data-syllabus]").forEach(inp => inp.onchange = async () => {
+    const ex = tasksState.exams.find(x => x.id == inp.dataset.syllabus);
+    if (ex) ex.syllabus_percent = Number(inp.value) || 0;
+    renderTasksExams();
+    try {
+      await api(`/api/exams/${inp.dataset.syllabus}`, { method: "PATCH", body: JSON.stringify({ syllabus_percent: Number(inp.value) || 0 }) });
+      toast("Syllabus progress saved");
+    } catch (e) { toast(e.message); }
+  });
+  el.querySelectorAll("[data-delexam]").forEach(b => b.onclick = async () => {
+    try { await api(`/api/exams/${b.dataset.delexam}`, { method: "DELETE" }); render(); }
+    catch (e) { toast(e.message); }
+  });
+}
+
+function wireTaskRows() {
+  document.querySelectorAll("[data-tasktoggle]").forEach(b => b.onclick = async () => {
+    const t = tasksState.tasks.find(x => x.id == b.dataset.tasktoggle);
+    if (!t) return;
+    t.done = !t.done; // optimistic, same tick — like the Tracker
+    renderTasksList(); renderTasksChips(); renderTasksProd(); wireTasksBounce();
+    try {
+      await api(`/api/tasks/${t.id}`, { method: "PATCH", body: JSON.stringify({ done: t.done }) });
+    } catch (e) { t.done = !t.done; renderTasksList(); renderTasksChips(); renderTasksProd(); toast(e.message); }
+  });
+  document.querySelectorAll("[data-deltask]").forEach(b => b.onclick = async () => {
+    try { await api(`/api/tasks/${b.dataset.deltask}`, { method: "DELETE" }); render(); }
+    catch (e) { toast(e.message); }
+  });
+}
+
+/* Liquid bounce for the Tasks page — same WAAPI squash-and-rebound as
+   the timer sphere and the vault tiles. Re-applied after re-renders. */
+function wireTasksBounce() {
+  if (!(window.matchMedia && window.matchMedia("(pointer: fine)").matches)) return;
+  document.querySelectorAll(".tasks-page .tasks-chip, .tasks-page .tasks-action, .tasks-page .tasks-send, .tasks-page .tasks-cal-cell, .tasks-page .tasks-check").forEach(el => {
+    if (el.dataset.tbounce) return;
+    el.dataset.tbounce = "1";
+    el.addEventListener("pointerdown", () => {
+      if (!el.animate) return;
+      el.animate([
+        { transform: "scale(1, 1)" },
+        { transform: "scale(1.07, 0.91)", offset: 0.28 },
+        { transform: "scale(0.96, 1.05)", offset: 0.55 },
+        { transform: "scale(1.01, 0.99)", offset: 0.78 },
+        { transform: "scale(1, 1)" }
+      ], { duration: 560, easing: "cubic-bezier(.3, 1.4, .4, 1)" });
+      if (navigator.vibrate) { try { navigator.vibrate(5); } catch (_) {} }
+    });
+  });
+}
+
+function wireTasksPage() {
+  const addTask = async () => {
+    const title = $("#t-title").value.trim();
+    if (!title) { toast("Give the task a title first"); $("#t-title").focus(); return; }
     try {
       await api("/api/tasks", { method: "POST", body: JSON.stringify({
-        title: $("#t-title").value, subject_name: $("#t-subject").value,
+        title, subject_name: $("#t-subject").value,
         priority: $("#t-priority").value, deadline: $("#t-deadline").value || null,
         shared: $("#t-shared").checked,
       })});
       render();
     } catch (e) { toast(e.message); }
   };
-  document.querySelectorAll("[data-task]").forEach(cb => cb.onchange = async () => {
-    await api(`/api/tasks/${cb.dataset.task}`, { method: "PATCH", body: JSON.stringify({ done: cb.checked }) });
-    render();
-  });
-  document.querySelectorAll("[data-deltask]").forEach(b => b.onclick = async () => {
-    await api(`/api/tasks/${b.dataset.deltask}`, { method: "DELETE" }); render();
-  });
+  $("#t-add").onclick = addTask;
+  $("#t-title").addEventListener("keydown", (e) => { if (e.key === "Enter") addTask(); });
+  let searchTimer = 0;
+  $("#t-search").oninput = (e) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => { tasksState.query = e.target.value; renderTasksList(); wireTasksBounce(); }, 200);
+  };
+  $("#t-sort").onchange = (e) => { tasksState.sort = e.target.value; renderTasksList(); wireTasksBounce(); };
+  $("#ta-task").onclick = () => { $("#t-title").scrollIntoView({ behavior: "smooth", block: "center" }); setTimeout(() => $("#t-title").focus(), 350); };
+  $("#ta-event").onclick = () => {
+    $("#t-deadline").scrollIntoView({ behavior: "smooth", block: "center" });
+    setTimeout(() => { $("#t-title").focus(); toast("Events here are tasks with a deadline — add the title, then pick its date"); }, 350);
+  };
+  $("#ta-exam").onclick = () => { $("#tasks-exams").scrollIntoView({ behavior: "smooth", block: "center" }); setTimeout(() => $("#e-name").focus(), 350); };
+  $("#ta-date").onclick = () => navigateTo("studydate");
   $("#e-add").onclick = async () => {
     try {
       await api("/api/exams", { method: "POST", body: JSON.stringify({
@@ -2346,14 +2675,9 @@ async function vTasks() {
       render();
     } catch (e) { toast(e.message); }
   };
-  document.querySelectorAll("[data-syllabus]").forEach(inp => inp.onchange = async () => {
-    await api(`/api/exams/${inp.dataset.syllabus}`, { method: "PATCH", body: JSON.stringify({ syllabus_percent: Number(inp.value) }) });
-    toast("Syllabus progress saved");
-  });
-  document.querySelectorAll("[data-delexam]").forEach(b => b.onclick = async () => {
-    await api(`/api/exams/${b.dataset.delexam}`, { method: "DELETE" }); render();
-  });
+  wireTasksBounce();
 }
+
 
 async function vGoals() {
   shell(`<h1>Goals & Challenges</h1><div class="card">Loading…</div>`);
