@@ -1571,7 +1571,7 @@ async function vTracker() {
 
 function openTimeDial(initialMins, onSave) {
   const MIN = 5, MAX = 180, STEP = 5;
-  let val = Math.min(MAX, Math.max(MIN, Math.round((initialMins || 25) / STEP) * STEP));
+  let val = Math.min(MAX, Math.max(MIN, Math.round(initialMins || 25)));
   const div = document.createElement("div");
   div.className = "dial-overlay";
   let dotsHtml = "";
@@ -1585,6 +1585,10 @@ function openTimeDial(initialMins, onSave) {
         <div class="dial-big" id="dial-big">${val}</div>
         <div class="dial-unit">minutes of focus</div>
         <div class="dial-break" id="dial-break"></div>
+        <div class="dial-stepper">
+          <button type="button" class="dial-step" id="dial-minus" aria-label="One minute less">−</button>
+          <button type="button" class="dial-step" id="dial-plus" aria-label="One minute more">+</button>
+        </div>
       </div>
       <div class="dial-rail" id="dial-rail">
         ${dotsHtml}
@@ -1596,7 +1600,7 @@ function openTimeDial(initialMins, onSave) {
     </div>
     <button class="cta-big" id="dial-set" style="margin-top:14px">Set focus time</button>
     <button class="secondary dial-cancel" id="dial-cancel">Cancel</button>
-    <p class="small muted" style="text-align:center;margin:10px 0 0">Drag the dial up or down · scroll works too</p>
+    <p class="small muted" style="text-align:center;margin:10px 0 0">Drag the dial · scroll · + / − for single minutes</p>
   </div>`;
   document.body.appendChild(div);
   const rail = div.querySelector("#dial-rail"), big = div.querySelector("#dial-big"),
@@ -1639,6 +1643,41 @@ function openTimeDial(initialMins, onSave) {
   rail.addEventListener("pointercancel", endDrag);
   div.addEventListener("wheel", (e) => { e.preventDefault(); setVal(val + (e.deltaY < 0 ? STEP : -STEP)); }, { passive: false });
   div.querySelectorAll(".dial-chip").forEach((c) => { c.onclick = () => setVal(Number(c.dataset.m)); });
+  /* Fine steppers: exactly ±1 minute (the rail itself stays in 5-minute
+     steps), with the same liquid-glass bounce as the sphere and
+     hold-to-repeat for bigger jumps. */
+  const bounceEl = (el) => {
+    if (!el || !el.animate) return;
+    el.animate([
+      { transform: "scale(1, 1)" },
+      { transform: "scale(1.16, 0.84)", offset: 0.28 },
+      { transform: "scale(0.94, 1.08)", offset: 0.55 },
+      { transform: "scale(1.02, 0.99)", offset: 0.78 },
+      { transform: "scale(1, 1)" }
+    ], { duration: 500, easing: "cubic-bezier(.3, 1.4, .4, 1)" });
+  };
+  const stepBy = (d) => {
+    const nv = Math.min(MAX, Math.max(MIN, val + d));
+    if (nv === val) return;
+    val = nv; paint();
+    big.classList.remove("pop"); void big.offsetWidth; big.classList.add("pop");
+    if (navigator.vibrate) { try { navigator.vibrate(4); } catch (_) {} }
+  };
+  const wireStep = (sel, d) => {
+    const b = div.querySelector(sel);
+    let holdT = null, repT = null;
+    b.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      bounceEl(b); stepBy(d);
+      holdT = setTimeout(() => { repT = setInterval(() => stepBy(d), 110); }, 380);
+    });
+    const stop = () => { clearTimeout(holdT); clearInterval(repT); holdT = repT = null; };
+    b.addEventListener("pointerup", stop);
+    b.addEventListener("pointerleave", stop);
+    b.addEventListener("pointercancel", stop);
+  };
+  wireStep("#dial-minus", -1);
+  wireStep("#dial-plus", 1);
   const close = () => div.remove();
   div.querySelector("#dial-cancel").onclick = close;
   div.addEventListener("click", (e) => { if (e.target === div) close(); });
