@@ -1709,6 +1709,82 @@ function openDeepWork(active) {
 
 
 let vaultScope = "private";
+/* ------------------------------------------------ Vault (neon redesign)
+   Inspired by the owner's reference: neon-violet hero with a glowing
+   safe, dashed dropzone, quick-action tiles, folder cards, filter chips,
+   a file table and a Vault Insights strip — built only from real vault
+   data (no invented quota, rating or folder counts: the backend has
+   none). Every class is vault-prefixed so nothing here can collide with
+   the Tracker sphere or the auth ring again. */
+let vaultState = { files: [], folders: [], sharedWithMe: [], scope: "private", filter: "all", sort: "newest" };
+
+function vaultExt(f) {
+  const m = String(f.name || "").toLowerCase().match(/\.([a-z0-9]+)$/);
+  return m ? m[1] : "";
+}
+function vaultKind(f) {
+  const e = vaultExt(f);
+  if (["jpg", "jpeg", "png", "webp", "gif"].includes(e)) return "image";
+  if (["pdf", "doc", "docx", "ppt", "pptx", "txt", "csv", "xls", "xlsx"].includes(e)) return "doc";
+  return "other";
+}
+function vaultTypeLabel(f) {
+  const e = vaultExt(f);
+  if (!e) return "File";
+  if (vaultKind(f) === "image") return "Image";
+  return e.toUpperCase();
+}
+function fmtSize(b) {
+  const n = Number(b) || 0;
+  if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + " MB";
+  if (n >= 1024) return (n / 1024).toFixed(1) + " KB";
+  return n + " B";
+}
+const VAULT_KIND_STYLE = {
+  doc:   { bg: "linear-gradient(140deg,#8B5CF6,#6D28D9)", label: "DOC" },
+  image: { bg: "linear-gradient(140deg,#34D399,#0EA371)", label: "IMG" },
+  other: { bg: "linear-gradient(140deg,#F0A6CA,#D96BA8)", label: "FILE" },
+};
+const VAULT_EXT_STYLE = {
+  pdf:  { bg: "linear-gradient(140deg,#FB7185,#E11D48)", label: "PDF" },
+  png:  { bg: "linear-gradient(140deg,#34D399,#0EA371)", label: "PNG" },
+  jpg:  { bg: "linear-gradient(140deg,#34D399,#0EA371)", label: "JPG" },
+  jpeg: { bg: "linear-gradient(140deg,#34D399,#0EA371)", label: "JPG" },
+  webp: { bg: "linear-gradient(140deg,#34D399,#0EA371)", label: "WEBP" },
+  docx: { bg: "linear-gradient(140deg,#60A5FA,#2563EB)", label: "DOCX" },
+  doc:  { bg: "linear-gradient(140deg,#60A5FA,#2563EB)", label: "DOC" },
+  pptx: { bg: "linear-gradient(140deg,#FB923C,#EA580C)", label: "PPTX" },
+  ppt:  { bg: "linear-gradient(140deg,#FB923C,#EA580C)", label: "PPT" },
+  zip:  { bg: "linear-gradient(140deg,#A78BFA,#7C3AED)", label: "ZIP" },
+  txt:  { bg: "linear-gradient(140deg,#94A3B8,#64748B)", label: "TXT" },
+  csv:  { bg: "linear-gradient(140deg,#2DD4BF,#0D9488)", label: "CSV" },
+  xlsx: { bg: "linear-gradient(140deg,#4ADE80,#16A34A)", label: "XLSX" },
+  xls:  { bg: "linear-gradient(140deg,#4ADE80,#16A34A)", label: "XLS" },
+};
+function vaultFileStyle(f) { return VAULT_EXT_STYLE[vaultExt(f)] || VAULT_KIND_STYLE[vaultKind(f)]; }
+const VAULT_FOLDER_HUES = [
+  "linear-gradient(140deg,#A78BFA,#7C3AED)",
+  "linear-gradient(140deg,#60A5FA,#2563EB)",
+  "linear-gradient(140deg,#F0A6CA,#DB2777)",
+  "linear-gradient(140deg,#34D399,#059669)",
+  "linear-gradient(140deg,#FBBF24,#D97706)",
+];
+
+function vaultFilteredFiles() {
+  let rows = [...vaultState.files];
+  const flt = vaultState.filter;
+  if (flt === "doc") rows = rows.filter(f => vaultKind(f) === "doc");
+  else if (flt === "image") rows = rows.filter(f => vaultKind(f) === "image");
+  else if (flt === "other") rows = rows.filter(f => vaultKind(f) === "other");
+  else if (flt === "starred") rows = rows.filter(f => f.favourite);
+  const s = vaultState.sort;
+  if (s === "oldest") rows.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+  else if (s === "largest") rows.sort((a, b) => (b.size || 0) - (a.size || 0));
+  else if (s === "name") rows.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  else rows.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  return rows;
+}
+
 async function vVault(scope) {
   vaultScope = scope;
   const isShared = scope === "shared";
@@ -1718,34 +1794,166 @@ async function vVault(scope) {
     api(`/api/vault/folders?scope=${scope}`),
     isShared ? Promise.resolve([]) : api("/api/vault/files?scope=shared_with_me"),
   ]);
+  vaultState = { files, folders, sharedWithMe, scope, filter: "all", sort: "newest" };
+  const totalSize = files.reduce((a, f) => a + (Number(f.size) || 0), 0);
+  const weekAgo = Date.now() - 7 * 24 * 3600 * 1000;
+  const thisWeek = files.filter(f => new Date(f.created_at).getTime() >= weekAgo).length;
+  const starred = files.filter(f => f.favourite).length;
+  const counts = {
+    all: files.length,
+    doc: files.filter(f => vaultKind(f) === "doc").length,
+    image: files.filter(f => vaultKind(f) === "image").length,
+    other: files.filter(f => vaultKind(f) === "other").length,
+  };
   shell(`
-  <h1>${isShared ? "Shared Vault" : "My Vault"}</h1>
-  ${!isShared && !me.partner ? `<div class="card"><p class="small muted">Your private vault is yours alone — even your partner cannot see these files unless you explicitly share one.</p></div>` : ""}
-  <div class="card">
-    <h3 style="margin-top:0">Upload ${isShared ? "to the shared vault" : "a file"}</h3>
-    <div class="row">
-      <input type="file" id="v-file" class="grow">
-      <input id="v-tags" placeholder="Tags (comma separated)" style="width:200px">
-      <button id="v-upload">Upload</button>
+  <div class="vault-page">
+    <div class="vault-hero">
+      <span class="spark" style="top:16%;left:44%;--dl:0s"></span>
+      <span class="spark" style="top:64%;left:56%;--dl:1.1s"></span>
+      <span class="spark" style="top:26%;left:66%;--dl:2s"></span>
+      <span class="spark" style="top:78%;left:38%;--dl:.6s"></span>
+      <div class="vault-hero-text">
+        <h1 class="vault-title"><span class="vault-title-icon"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20.5a2.5 2.5 0 0 1-2.34 2.5H6.34A2.34 2.34 0 0 1 4 20.66V6.5A2.5 2.5 0 0 1 6.5 4h4.879a2 2 0 0 1 1.6.72l1.382 1.988A2 2 0 0 0 16 7.5h3.5A2.5 2.5 0 0 1 22 10v4.879"/></svg></span>${isShared ? "Shared Vault" : "My Vault"}</h1>
+        <p class="vault-sub">${isShared ? "Everything you and your partner keep together, in one place." : "Store, organize and access your study resources anytime."}</p>
+        ${!isShared && !me.partner ? `<span class="vault-privacy-chip">🔒 Yours alone — your partner can only see a file if you explicitly share it</span>` : ""}
+        ${isShared ? `<span class="vault-privacy-chip">💜 Shared space — everything here is visible to both of you</span>` : ""}
+      </div>
+      <div class="vault-safe" aria-hidden="true">
+        <span class="vault-safe-chip chip-a">🖼️</span>
+        <span class="vault-safe-chip chip-b">📄</span>
+        <span class="vault-safe-chip chip-c">🎧</span>
+        <svg viewBox="0 0 120 120" class="vault-safe-svg">
+          <defs><linearGradient id="vsafe" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#A78BFA"/><stop offset="1" stop-color="#6D28D9"/></linearGradient></defs>
+          <ellipse cx="60" cy="106" rx="42" ry="7" fill="#7C3AED" opacity="0.35"/>
+          <rect x="22" y="18" width="76" height="84" rx="14" fill="url(#vsafe)"/>
+          <rect x="30" y="26" width="60" height="68" rx="10" fill="#2A1650"/>
+          <circle cx="60" cy="60" r="17" fill="none" stroke="#C4B5FD" stroke-width="4"/>
+          <path d="M60 70.5c-6.5-4.6-9.5-8-9.5-11.6 0-2.9 2.2-4.9 4.9-4.9 1.9 0 3.7 1 4.6 2.6.9-1.6 2.7-2.6 4.6-2.6 2.7 0 4.9 2 4.9 4.9 0 3.6-3 7-9.5 11.6z" fill="#F0A6CA"/>
+          <circle cx="38" cy="34" r="2.4" fill="#EDE9FE"/><circle cx="82" cy="34" r="2.4" fill="#EDE9FE"/>
+          <circle cx="38" cy="86" r="2.4" fill="#EDE9FE"/><circle cx="82" cy="86" r="2.4" fill="#EDE9FE"/>
+        </svg>
+        <span class="vault-safe-orbit"></span>
+      </div>
     </div>
-    <p class="small muted">PDF, DOC/DOCX, PPT/PPTX, TXT, CSV, XLS/XLSX, JPG/PNG/WebP · 15 MB max. Text is extracted from documents for the AI assistant — only for you (and anyone you share with).</p>
-    <div class="row">
+
+    <div class="vault-searchrow">
+      <div class="vault-search"><span class="vault-search-ic">🔍</span><input id="v-search" placeholder="Search in your vault…"></div>
+      <select id="v-sort" aria-label="Sort files">
+        <option value="newest">Newest First</option>
+        <option value="oldest">Oldest First</option>
+        <option value="largest">Largest First</option>
+        <option value="name">Name A–Z</option>
+      </select>
+    </div>
+
+    <div class="vault-drop" id="v-drop">
+      <div class="vault-drop-cloud"><svg viewBox="0 0 24 24" width="46" height="46" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 6.9"/><path d="M12 12v9"/><path d="m8 17 4-4 4 4"/></svg></div>
+      <div class="vault-drop-text">
+        <div class="vault-drop-title">Drag &amp; drop files here</div>
+        <div class="small muted">or browse from your device</div>
+        <div class="vault-drop-actions">
+          <button id="v-browse" class="vault-browse-btn">📁 Browse Files</button>
+          <button id="v-upload" class="vault-upload-btn" style="display:none">Upload</button>
+        </div>
+        <div class="small muted" id="v-chosen"></div>
+        <input id="v-tags" placeholder="Tags for the next upload (comma separated)" class="vault-tags">
+        <input type="file" id="v-file" hidden>
+      </div>
+      <div class="vault-drop-side small muted">Supported: PDF, DOCX, PPTX, Images, ZIP &amp; more<br>Max size: 15MB<br><span class="vault-drop-note">Text is extracted from documents for the AI assistant — only for you (and anyone you share with).</span></div>
+    </div>
+
+    <div class="vault-tiles">
+      <button class="vault-tile" id="vt-folder"><span class="vault-tile-ic" style="background:linear-gradient(140deg,#A78BFA,#7C3AED)">📁</span><span class="vault-tile-tx"><b>New Folder</b><small>Organize better</small></span><span class="vault-tile-arrow">›</span></button>
+      <button class="vault-tile" id="vt-upload"><span class="vault-tile-ic" style="background:linear-gradient(140deg,#60A5FA,#2563EB)">⬆️</span><span class="vault-tile-tx"><b>Upload File</b><small>Add resources</small></span><span class="vault-tile-arrow">›</span></button>
+      <button class="vault-tile" id="vt-starred"><span class="vault-tile-ic" style="background:linear-gradient(140deg,#FBBF24,#D97706)">⭐</span><span class="vault-tile-tx"><b>Starred</b><small>${starred} favourite${starred === 1 ? "" : "s"}</small></span><span class="vault-tile-arrow">›</span></button>
+      ${!isShared
+        ? `<button class="vault-tile" id="vt-shared"><span class="vault-tile-ic" style="background:linear-gradient(140deg,#F0A6CA,#DB2777)">💜</span><span class="vault-tile-tx"><b>Shared With Me</b><small>${sharedWithMe.length} file${sharedWithMe.length === 1 ? "" : "s"} from your partner</small></span><span class="vault-tile-arrow">›</span></button>`
+        : `<button class="vault-tile" id="vt-all"><span class="vault-tile-ic" style="background:linear-gradient(140deg,#34D399,#059669)">🗂️</span><span class="vault-tile-tx"><b>All Files</b><small>Show everything</small></span><span class="vault-tile-arrow">›</span></button>`}
+    </div>
+
+    <div class="vault-folder-row" id="vault-folder-row" style="display:none">
       <input id="v-folder-name" placeholder="New folder name" class="grow">
-      <button class="secondary" id="v-folder-add">Create folder</button>
-      <input id="v-search" placeholder="Search files…" class="grow">
+      <button id="v-folder-add">Create folder</button>
     </div>
-    ${folders.map(f => `<span class="badge">📁 ${esc(f.name)} <a href="#" data-delfolder="${f.id}" style="color:var(--danger)">✕</a></span>`).join(" ")}
-  </div>
-  <div class="card"><h3 style="margin-top:0">${isShared ? "Shared files" : "Your files"}</h3><div id="v-list">
-    ${files.map(f => fileRow(f, isShared)).join("") || `<p class="muted small">No files yet.</p>`}
-  </div></div>
-  ${!isShared ? `<div class="card"><h3 style="margin-top:0">Shared with me</h3>
-    ${sharedWithMe.map(f => fileRow(f, false, true)).join("") || `<p class="muted small">Nothing shared with you yet.</p>`}</div>` : ""}`);
+
+    ${folders.length ? `<div class="vault-folders">
+      ${folders.map((f, i) => `<div class="vault-folder-card" style="--i:${i}"><span class="vault-folder-ic" style="background:${VAULT_FOLDER_HUES[i % VAULT_FOLDER_HUES.length]}"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20.5a2.5 2.5 0 0 1-2.34 2.5H6.34A2.34 2.34 0 0 1 4 20.66V6.5A2.5 2.5 0 0 1 6.5 4h4.879a2 2 0 0 1 1.6.72l1.382 1.988A2 2 0 0 0 16 7.5h3.5A2.5 2.5 0 0 1 22 10v4.879"/></svg></span><span class="vault-folder-name">${esc(f.name)}</span><button class="vault-folder-del" data-delfolder="${f.id}" title="Delete folder" aria-label="Delete folder">✕</button></div>`).join("")}
+    </div>` : ""}
+
+    <div class="vault-chips" id="v-chips">
+      <button class="vault-chip on" data-vfilter="all">📁 All Files <span class="vault-chip-n">${counts.all}</span></button>
+      <button class="vault-chip" data-vfilter="doc">📄 Documents <span class="vault-chip-n">${counts.doc}</span></button>
+      <button class="vault-chip" data-vfilter="image">🖼️ Images <span class="vault-chip-n">${counts.image}</span></button>
+      <button class="vault-chip" data-vfilter="other">🧩 Others <span class="vault-chip-n">${counts.other}</span></button>
+      <button class="vault-chip" data-vfilter="starred">⭐ Starred <span class="vault-chip-n">${starred}</span></button>
+    </div>
+
+    <div class="vault-list-card">
+      <div class="vault-list-head"><span></span><span>Name</span><span>Type</span><span>Size</span><span>Modified</span><span></span></div>
+      <div id="v-list"></div>
+    </div>
+
+    ${!isShared ? `<div class="vault-shared-sec" id="vault-shared-sec">
+      <h3 class="vault-sec-title">Shared with me</h3>
+      <div class="vault-list-card">
+        ${sharedWithMe.map(f => fileRow(f, false, true)).join("") || `<p class="muted small" style="padding:16px 18px;margin:0">Nothing shared with you yet.</p>`}
+      </div>
+    </div>` : ""}
+
+    <div class="vault-bottom">
+      <div class="vault-insights">
+        <div class="vault-insights-head"><span>📊 Vault Insights</span><span class="small muted">${isShared ? "Shared vault" : "My vault"} · live from your files</span></div>
+        <div class="vault-insights-grid">
+          <div class="vault-stat"><span class="vault-stat-ic" style="background:linear-gradient(140deg,#A78BFA,#7C3AED)">📄</span><b>${files.length}</b><small>Total Files</small></div>
+          <div class="vault-stat"><span class="vault-stat-ic" style="background:linear-gradient(140deg,#34D399,#059669)">💾</span><b>${fmtSize(totalSize)}</b><small>Used Storage</small></div>
+          <div class="vault-stat"><span class="vault-stat-ic" style="background:linear-gradient(140deg,#60A5FA,#2563EB)">🗓️</span><b>${thisWeek}</b><small>Added This Week</small></div>
+          <div class="vault-stat"><span class="vault-stat-ic" style="background:linear-gradient(140deg,#FBBF24,#D97706)">⭐</span><b>${starred}</b><small>Starred</small></div>
+        </div>
+      </div>
+      <div class="vault-super">
+        <span class="vault-super-heart">💜</span>
+        <div class="vault-super-text">Your knowledge<br>is your superpower ✨</div>
+      </div>
+    </div>
+  </div>`);
+  renderVaultList();
+  wireVaultPage(scope, isShared);
+}
+
+function renderVaultList() {
+  const el = $("#v-list");
+  if (!el) return;
+  const rows = vaultFilteredFiles();
+  el.innerHTML = rows.map(f => fileRow(f, vaultState.scope === "shared")).join("") ||
+    `<p class="muted small" style="padding:18px;margin:0">${vaultState.files.length ? "No files match this filter." : "No files yet — drop your first file above."}</p>`;
+  wireFileRows();
+}
+
+function wireVaultPage(scope, isShared) {
+  const drop = $("#v-drop"), fileInput = $("#v-file");
+  const setChosen = () => {
+    const c = $("#v-chosen"), up = $("#v-upload");
+    if (fileInput.files && fileInput.files.length) {
+      c.textContent = "Selected: " + fileInput.files[0].name + " (" + fmtSize(fileInput.files[0].size) + ")";
+      up.style.display = "";
+    } else { c.textContent = ""; up.style.display = "none"; }
+  };
+  $("#v-browse").onclick = () => fileInput.click();
+  fileInput.onchange = setChosen;
+  ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("dragging"); }));
+  ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("dragging"); }));
+  drop.addEventListener("drop", (e) => {
+    const dt = e.dataTransfer;
+    if (dt && dt.files && dt.files.length) {
+      try { fileInput.files = dt.files; } catch (_) {}
+      setChosen();
+      toast(dt.files.length > 1 ? "Only the first file will be uploaded" : "File ready — tap Upload");
+    }
+  });
   $("#v-upload").onclick = async () => {
-    const input = $("#v-file");
-    if (!input.files.length) return toast("Choose a file first");
+    if (!fileInput.files.length) return toast("Choose a file first");
     const fd = new FormData();
-    fd.append("file", input.files[0]);
+    fd.append("file", fileInput.files[0]);
     fd.append("scope", scope);
     fd.append("tags", $("#v-tags").value);
     try {
@@ -1755,36 +1963,84 @@ async function vVault(scope) {
       render();
     } catch (e) { toast(e.message); }
   };
+  $("#vt-upload").onclick = () => { drop.scrollIntoView({ behavior: "smooth", block: "center" }); setTimeout(() => fileInput.click(), 350); };
+  const folderRow = $("#vault-folder-row");
+  $("#vt-folder").onclick = () => {
+    const show = folderRow.style.display === "none";
+    folderRow.style.display = show ? "flex" : "none";
+    if (show) { folderRow.scrollIntoView({ behavior: "smooth", block: "center" }); setTimeout(() => $("#v-folder-name").focus(), 350); }
+  };
   $("#v-folder-add").onclick = async () => {
     try {
       await api("/api/vault/folders", { method: "POST", body: JSON.stringify({ name: $("#v-folder-name").value, scope }) });
       render();
     } catch (e) { toast(e.message); }
   };
-  $("#v-search").oninput = async (e) => {
-    const rows = await api(`/api/vault/files?scope=${scope}&search=${encodeURIComponent(e.target.value)}`);
-    $("#v-list").innerHTML = rows.map(f => fileRow(f, isShared)).join("") || `<p class="muted small">No matches.</p>`;
-    wireFileRows();
+  const setFilter = (flt) => {
+    vaultState.filter = flt;
+    document.querySelectorAll("[data-vfilter]").forEach(c => c.classList.toggle("on", c.dataset.vfilter === flt));
+    renderVaultList();
+  };
+  document.querySelectorAll("[data-vfilter]").forEach(c => c.onclick = () => setFilter(c.dataset.vfilter));
+  const starredTile = $("#vt-starred");
+  if (starredTile) starredTile.onclick = () => { setFilter(vaultState.filter === "starred" ? "all" : "starred"); $("#v-chips").scrollIntoView({ behavior: "smooth", block: "center" }); };
+  const allTile = $("#vt-all");
+  if (allTile) allTile.onclick = () => setFilter("all");
+  const sharedTile = $("#vt-shared");
+  if (sharedTile) sharedTile.onclick = () => { const s = $("#vault-shared-sec"); if (s) s.scrollIntoView({ behavior: "smooth", block: "start" }); };
+  $("#v-sort").onchange = (e) => { vaultState.sort = e.target.value; renderVaultList(); };
+  let searchTimer = 0;
+  $("#v-search").oninput = (e) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(async () => {
+      const rows = await api(`/api/vault/files?scope=${scope}&search=${encodeURIComponent(e.target.value)}`);
+      vaultState.files = rows;
+      renderVaultList();
+    }, 250);
   };
   document.querySelectorAll("[data-delfolder]").forEach(a => a.onclick = async (e) => {
     e.preventDefault();
     await api(`/api/vault/folders/${a.dataset.delfolder}`, { method: "DELETE" }); render();
   });
-  wireFileRows();
+  /* Liquid bounce on tiles, folder cards and chips — the same squash-and-
+     rebound the timer sphere uses, so every tap in the vault feels alive. */
+  if (window.matchMedia && window.matchMedia("(pointer: fine)").matches) {
+    document.querySelectorAll(".vault-page .vault-tile, .vault-page .vault-folder-card, .vault-page .vault-chip, .vault-page .vault-browse-btn").forEach(el => {
+      el.addEventListener("pointerdown", () => {
+        if (!el.animate) return;
+        el.animate([
+          { transform: "scale(1, 1)" },
+          { transform: "scale(1.06, 0.92)", offset: 0.28 },
+          { transform: "scale(0.97, 1.04)", offset: 0.55 },
+          { transform: "scale(1.01, 0.99)", offset: 0.78 },
+          { transform: "scale(1, 1)" }
+        ], { duration: 560, easing: "cubic-bezier(.3, 1.4, .4, 1)" });
+        if (navigator.vibrate) { try { navigator.vibrate(5); } catch (_) {} }
+      });
+    });
+  }
 }
+
 function fileRow(f, isShared, sharedWithMe = false) {
   const mine = f.owner_id === me.user.id;
-  return `<div class="file-row">
-    <span>${f.favourite ? "⭐" : "📄"} <b>${esc(f.name)}</b><br>
-      <span class="small muted">${(f.size / 1024).toFixed(1)} KB · ${new Date(f.created_at).toLocaleDateString()}${f.tags ? " · " + esc(f.tags) : ""}${f.shared_by ? " · shared by " + esc(f.shared_by) : ""}${f.has_text ? " · AI-indexed" : ""}</span></span>
-    <span class="row">
-      <button class="secondary" data-dl="${f.id}" data-name="${esc(f.name)}">Download</button>
-      ${f.has_text ? `<button class="secondary" data-preview="${f.id}">Preview text</button>` : ""}
-      ${mine && !isShared && !sharedWithMe ? `<button class="secondary" data-fav="${f.id}">${f.favourite ? "Unstar" : "Star"}</button>
-      <button class="pink" data-share="${f.id}">Share with partner</button>
-      <button class="secondary" data-revoke="${f.id}">Revoke</button>
-      <button class="danger" data-del="${f.id}">Delete</button>` : ""}
-      ${isShared && mine ? `<button class="danger" data-del="${f.id}">Delete</button>` : ""}
+  const st = vaultFileStyle(f);
+  const when = new Date(f.created_at);
+  const whenTxt = when.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) + " · " + when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return `<div class="vault-file-row">
+    <span class="vault-file-ic" style="background:${st.bg}">${st.label}</span>
+    <span class="vault-file-main"><b>${f.favourite ? "⭐ " : ""}${esc(f.name)}</b>
+      <span class="small muted">${f.tags ? esc(f.tags) + " · " : ""}${f.shared_by ? "shared by " + esc(f.shared_by) + " · " : ""}${f.has_text ? "AI-indexed" : "Stored safely"}</span></span>
+    <span class="vault-type-badge">${vaultTypeLabel(f)}</span>
+    <span class="vault-file-size">${fmtSize(f.size)}</span>
+    <span class="vault-file-date">${whenTxt}</span>
+    <span class="vault-file-actions">
+      <button class="vault-act" data-dl="${f.id}" data-name="${esc(f.name)}" title="Download">⬇️</button>
+      ${f.has_text ? `<button class="vault-act" data-preview="${f.id}" title="Preview text">👁️</button>` : ""}
+      ${mine && !isShared && !sharedWithMe ? `<button class="vault-act" data-fav="${f.id}" title="${f.favourite ? "Unstar" : "Star"}">${f.favourite ? "⭐" : "☆"}</button>
+      <button class="vault-act" data-share="${f.id}" title="Share with partner">💜</button>
+      <button class="vault-act" data-revoke="${f.id}" title="Revoke sharing">🚫</button>
+      <button class="vault-act danger" data-del="${f.id}" title="Delete">🗑️</button>` : ""}
+      ${isShared && mine ? `<button class="vault-act danger" data-del="${f.id}" title="Delete">🗑️</button>` : ""}
     </span></div>`;
 }
 function wireFileRows() {
@@ -1818,6 +2074,7 @@ function wireFileRows() {
     await api(`/api/vault/files/${b.dataset.del}`, { method: "DELETE" }); render();
   });
 }
+
 
 /* ------------------------------------------------------- study date */
 
