@@ -195,12 +195,17 @@ label { font-size: 13px; color: var(--muted); display: block; margin: 10px 0 4px
   transition: width .3s ease, height .3s ease, opacity .3s ease; opacity: .8;
 }
 .cursor-glow.hot { width: 460px; height: 460px; opacity: 1; }
-/* Galaxy cursors (from the owner's artwork): arrow = normal, hand = clickable. */
+/* Glitter cursors (from the owner's artwork, 2026-12-05): arrow = normal,
+   hand = clickable. PNGs are 28x28 (a touch smaller than the old 32px
+   galaxy set, so they read as real cursors) with the hotspots baked into
+   the artwork placement: arrow tip at (2,2), fingertip at (10,1) — the
+   exact coordinates every cursor rule below already uses. */
 html, body { cursor: url("/static/cursor-arrow.png") 2 2, auto; }
 a, button, select, .navitem, .social-btn, .eye-btn, input[type="checkbox"], input[type="radio"] {
   cursor: url("/static/cursor-hand.png") 10 1, pointer;
 }
-input, textarea { cursor: url("/static/cursor-arrow.png") 2 2, text; }
+/* Writing areas keep the normal capital-I text beam — no custom image. */
+input, textarea, [contenteditable="true"] { cursor: text; }
 @media (max-width: 900px) {
   .auth-right { display: none; }
   .auth-left { padding: 32px 22px; }
