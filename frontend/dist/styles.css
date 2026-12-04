@@ -906,24 +906,20 @@ label > input[type="checkbox"]:checked::after { transform: translateX(18px); bac
 .ring-wrap.editable { cursor: url("/static/cursor-hand.png") 10 1, pointer; }
 .ring-wrap.editable:hover .tring-fg { filter: drop-shadow(0 0 16px color-mix(in srgb, var(--accent2) 80%, transparent)); }
 .ring-wrap .ring-time, .ring-wrap .ring-label, .ring-wrap .ring-sprout { pointer-events: none; }
-.ring-wrap.shake { animation: ringShake .4s ease; }
-@keyframes ringShake { 0%,100% { transform: translateX(0); } 20% { transform: translateX(-6px); } 45% { transform: translateX(5px); } 70% { transform: translateX(-3px); } 90% { transform: translateX(2px); } }
 
 .dial-overlay {
   position: fixed; inset: 0; z-index: 120; padding: 18px;
-  background: rgba(3,3,9,.58); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  background: rgba(8,8,16,.30); backdrop-filter: blur(16px) saturate(1.3); -webkit-backdrop-filter: blur(16px) saturate(1.3);
   display: flex; align-items: center; justify-content: center;
   animation: dialFade .25s ease both;
 }
 @keyframes dialFade { from { opacity: 0; } }
 .dial-panel {
   width: min(430px, 94vw); border-radius: 38px; padding: 26px 28px 20px; color: #F4F2FA;
-  background:
-    radial-gradient(420px 240px at 85% -10%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 65%),
-    radial-gradient(380px 260px at 0% 110%, color-mix(in srgb, var(--accent2) 14%, transparent), transparent 65%),
-    linear-gradient(160deg, #17171f, #0a0a11);
-  border: 1px solid rgba(255,255,255,.09);
-  box-shadow: 0 40px 80px -30px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.08);
+  background: linear-gradient(160deg, rgba(255,255,255,.16), rgba(255,255,255,.05) 55%, rgba(255,255,255,.09));
+  backdrop-filter: blur(26px) saturate(1.5); -webkit-backdrop-filter: blur(26px) saturate(1.5);
+  border: 1px solid rgba(255,255,255,.22);
+  box-shadow: 0 40px 90px -30px rgba(0,0,0,.75), inset 0 1px 0 rgba(255,255,255,.25), inset 0 -20px 40px rgba(10,8,24,.22);
   animation: dialIn .45s cubic-bezier(.22,1.2,.36,1) both;
 }
 @keyframes dialIn { from { opacity: 0; transform: translateY(26px) scale(.96); } }
@@ -972,20 +968,61 @@ label > input[type="checkbox"]:checked::after { transform: translateX(18px); bac
   .dial-rail { height: 292px; }
 }
 
-/* ------------------------------------- Crystalized Ball behind the timer */
-/* The original React Bits component (WebGL2) mounted inside the ring: its
-   own container is a circle slightly larger than the ring's inner area so
-   the plasma ball (70% of the container) fills the ring. It listens on
-   the window for the pointer, so taps still belong to the ring. */
+/* --------------------------- Glass sphere clock (Nest-style reference) */
+/* A soft glassy dome where the timer sits: layered glass gradients, a
+   specular dome highlight, a hairline progress ring hugging the rim,
+   and thin elegant numerals — Duora's violet/pink instead of beige. */
 .ring-wrap::before { display: none !important; }
-.crystalized-ball {
-  position: absolute; left: 50%; top: 50%; width: 232px; height: 232px;
-  transform: translate(-50%, -50%); border-radius: 50%; overflow: hidden;
-  pointer-events: none; z-index: 0;
+.glass-sphere {
+  position: absolute; left: 50%; top: 50%; width: 190px; height: 190px;
+  transform: translate(-50%, -50%); border-radius: 50%;
+  pointer-events: none; z-index: 0; overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, .22);
+  background:
+    radial-gradient(circle at 32% 26%, rgba(255,255,255,.55), rgba(255,255,255,.10) 42%, rgba(255,255,255,0) 62%),
+    radial-gradient(circle at 50% 118%, color-mix(in srgb, var(--accent2) 42%, transparent), transparent 58%),
+    radial-gradient(circle at 50% 38%, color-mix(in srgb, var(--accent) 30%, transparent), rgba(16,17,26,.38) 80%),
+    linear-gradient(155deg, rgba(255,255,255,.16), rgba(255,255,255,.03));
+  box-shadow:
+    inset 0 1px 1px rgba(255,255,255,.55),
+    inset 0 -20px 34px rgba(8,6,20,.5),
+    inset 0 16px 26px rgba(255,255,255,.10),
+    0 26px 46px -12px rgba(2,3,9,.65);
+  backdrop-filter: blur(8px) saturate(1.35);
+  -webkit-backdrop-filter: blur(8px) saturate(1.35);
+  will-change: transform;
 }
+.glass-sphere::before {
+  content: ""; position: absolute; left: 12%; top: 5%; width: 58%; height: 34%;
+  border-radius: 50%; transform: rotate(-18deg);
+  background: radial-gradient(ellipse at center, rgba(255,255,255,.5), rgba(255,255,255,0) 70%);
+  filter: blur(2px);
+}
+.glass-sphere::after {
+  content: ""; position: absolute; top: -20%; bottom: -20%; left: -35%; width: 42%;
+  transform: rotate(16deg) translateX(-30%); opacity: 0;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.35), transparent);
+}
+.ring-wrap.sheen .glass-sphere::after { animation: sheenSweep .75s ease; }
+@keyframes sheenSweep {
+  0% { opacity: 0; transform: rotate(16deg) translateX(-30%); }
+  25% { opacity: .9; }
+  100% { opacity: 0; transform: rotate(16deg) translateX(340%); }
+}
+.ring-wrap.live .glass-sphere { border-color: rgba(255,255,255,.32); }
+.ring-wrap.paused .glass-sphere { filter: saturate(.55) brightness(.9); }
 .ring-wrap .tring { z-index: 1; }
 .ring-wrap .ring-center { z-index: 2; }
-@media (max-width: 820px) { .crystalized-ball { width: 212px; height: 212px; } }
+.ring-wrap .tring-track { stroke: rgba(255,255,255,.13); stroke-width: 1.5; }
+.ring-wrap .tring-fg { stroke-width: 2.5; filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 55%, transparent)); }
+.ring-wrap.live .tring-fg { animation: ringPulseSoft 2.6s ease-in-out infinite; }
+@keyframes ringPulseSoft {
+  0%, 100% { filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) 45%, transparent)); }
+  50% { filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent2) 65%, transparent)); }
+}
+.ring-wrap.editable:hover .tring-fg { filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent2) 75%, transparent)); }
+.ring-wrap .ring-time { font-weight: 300; letter-spacing: .01em; }
+@media (max-width: 820px) { .glass-sphere { width: 174px; height: 174px; } }
 
 /* Dial bubble: transform-driven (GPU) and transition-free while dragging,
    so it stays glued to the finger even on fast slides. */
@@ -993,17 +1030,20 @@ label > input[type="checkbox"]:checked::after { transform: translateX(18px); bac
 .dial-rail.dragging .dial-bubble { transition: none; }
 .dial-rail.dragging { cursor: url("/static/cursor-hand.png") 10 1, grabbing; }
 
-/* Soft dark disc behind the timer digits so the Crystalized Ball can
-   glow without washing out the time. Sits above the ball, below the
-   ring and text. */
-.ring-veil {
-  position: absolute; left: 50%; top: 50%; width: 158px; height: 158px;
-  transform: translate(-50%, -50%); border-radius: 50%;
-  background: radial-gradient(circle, rgba(4, 5, 10, 0.62) 0%, rgba(4, 5, 10, 0.38) 55%, rgba(4, 5, 10, 0) 72%);
-  pointer-events: none; z-index: 1;
-}
-.ring-wrap .tring { z-index: 2; }
-.ring-wrap .ring-center { z-index: 3; }
-@media (max-width: 820px) { .ring-veil { width: 146px; height: 146px; } }
 .ring-wrap .ring-time { text-shadow: 0 2px 16px rgba(0, 0, 0, 0.7), 0 0 3px rgba(0, 0, 0, 0.55); }
 .ring-wrap .ring-label { text-shadow: 0 1px 10px rgba(0, 0, 0, 0.7); }
+
+/* Dial — liquid glass finish for its elements */
+.dial-dot.above { background: rgba(255,255,255,.72); box-shadow: 0 0 5px rgba(255,255,255,.35); }
+.dial-bubble {
+  color: #fff; border: 1.5px solid rgba(255,255,255,.5);
+  background: linear-gradient(160deg, rgba(255,255,255,.28), rgba(255,255,255,.07));
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.6), inset 0 -8px 14px rgba(20,12,40,.25), 0 0 0 5px rgba(255,255,255,.08), 0 12px 26px -8px rgba(0,0,0,.65);
+  text-shadow: 0 1px 6px rgba(0,0,0,.35);
+}
+.dial-chip { backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); background: rgba(255,255,255,.09); }
+.dial-chip.on { background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+.dial-actions button { backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.dial-head { color: rgba(244,242,250,.62); }
+.dial-unit { color: rgba(244,242,250,.6); }
