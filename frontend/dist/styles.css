@@ -169,9 +169,13 @@ label { font-size: 13px; color: var(--muted); display: block; margin: 10px 0 4px
 .fc2 { bottom: 16%; right: -5%; animation-delay: -1.8s; }
 .fc3 { bottom: -4%; left: 8%; animation-delay: -3.4s; }
 @keyframes floaty { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
-.ring-wrap { position: relative; width: 44px; height: 44px; margin-top: 6px; }
-.ring { width: 44px; height: 44px; }
-.ring-num { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; }
+/* Auth Pomodoro mini-ring: auth-scoped names on purpose. The generic
+   .ring-wrap class belongs to the Study Tracker sphere (214px), and its
+   later rules must never resize this 44px ring or its card again. */
+.auth-ring-wrap { position: relative; width: 44px; height: 44px; margin-top: 6px; flex: 0 0 auto; }
+.auth-ring { width: 44px; height: 44px; display: block; }
+.auth-ring-num { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; }
+.fc2 { width: max-content; max-width: 190px; }
 .float-avatar {
   position: absolute; width: 46px; height: 46px; border-radius: 50%; font-size: 22px;
   background: var(--card); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center;
