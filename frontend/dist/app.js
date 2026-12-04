@@ -157,9 +157,9 @@ function renderAuth(mode = "login") {
         </div>
         <div class="float-card fc2" data-depth="26">
           <div class="fc-title">Pomodoro Focus</div>
-          <div class="ring-wrap">
-            <svg viewBox="0 0 44 44" class="ring"><circle cx="22" cy="22" r="19" fill="none" stroke="var(--border)" stroke-width="5"/><circle cx="22" cy="22" r="19" fill="none" stroke="var(--success)" stroke-width="5" stroke-linecap="round" stroke-dasharray="119.4" stroke-dashoffset="19" transform="rotate(-90 22 22)"/></svg>
-            <span class="ring-num">84%</span>
+          <div class="auth-ring-wrap">
+            <svg viewBox="0 0 44 44" class="auth-ring"><circle cx="22" cy="22" r="19" fill="none" stroke="var(--border)" stroke-width="5"/><circle cx="22" cy="22" r="19" fill="none" stroke="var(--success)" stroke-width="5" stroke-linecap="round" stroke-dasharray="119.4" stroke-dashoffset="19" transform="rotate(-90 22 22)"/></svg>
+            <span class="auth-ring-num">84%</span>
           </div>
         </div>
         <div class="float-card fc3" data-depth="20">
