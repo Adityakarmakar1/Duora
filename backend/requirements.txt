@@ -1,0 +1,13 @@
+# Pinned 2026-12-05: unpinned ">=" ranges let a Render rebuild install a
+# brand-new FastAPI whose built-in telemetry calls get_logger() with a
+# signature the latest OpenTelemetry no longer accepts — every request,
+# including /health, returned 500 and the deploy never went live.
+# These exact versions are verified working (full local e2e suite).
+fastapi==0.115.14
+uvicorn[standard]==0.34.2
+sqlalchemy==2.0.41
+pydantic==2.11.7
+python-multipart==0.0.20
+httpx==0.28.1
+psycopg2-binary==2.9.10
+pypdf==5.6.0
