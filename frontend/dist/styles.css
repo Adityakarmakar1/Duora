@@ -973,22 +973,19 @@ label > input[type="checkbox"]:checked::after { transform: translateX(18px); bac
 }
 
 /* ------------------------------------- Crystalized Ball behind the timer */
-/* The old rotating vinyl sheen disc is gone; in its place a living glass
-   ball (canvas) sits inside the ring — facets, swirling glowing dust and a
-   crackling electric rim, hue-cycling through the spectrum. */
+/* The original React Bits component (WebGL2) mounted inside the ring: its
+   own container is a circle slightly larger than the ring's inner area so
+   the plasma ball (70% of the container) fills the ring. It listens on
+   the window for the pointer, so taps still belong to the ring. */
 .ring-wrap::before { display: none !important; }
-.crystal-canvas {
-  position: absolute; left: 50%; top: 50%; width: 192px; height: 192px;
-  transform: translate(-50%, -50%); border-radius: 50%;
+.crystalized-ball {
+  position: absolute; left: 50%; top: 50%; width: 232px; height: 232px;
+  transform: translate(-50%, -50%); border-radius: 50%; overflow: hidden;
   pointer-events: none; z-index: 0;
-  filter: saturate(1.15);
-  transition: filter .6s ease;
 }
 .ring-wrap .tring { z-index: 1; }
 .ring-wrap .ring-center { z-index: 2; }
-.ring-wrap.paused .crystal-canvas { filter: saturate(.45) brightness(.75); }
-.ring-wrap.live .crystal-canvas { filter: saturate(1.35) brightness(1.08); }
-@media (max-width: 820px) { .crystal-canvas { width: 176px; height: 176px; } }
+@media (max-width: 820px) { .crystalized-ball { width: 212px; height: 212px; } }
 
 /* Dial bubble: transform-driven (GPU) and transition-free while dragging,
    so it stays glued to the finger even on fast slides. */
