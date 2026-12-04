@@ -1178,6 +1178,7 @@ async function vTracker() {
     </div>
     <div class="session-flex">
       <div class="ring-wrap ${active ? (active.status === "paused" ? "paused" : "live") : ""}" id="ring-wrap">
+        <canvas id="crystal-canvas" class="crystal-canvas" width="380" height="380" aria-hidden="true"></canvas>
         <svg class="tring" viewBox="0 0 200 200">
           <circle class="tring-track" cx="100" cy="100" r="88" pathLength="100"/>
           <circle class="tring-fg" id="ring-fg" cx="100" cy="100" r="88" pathLength="100"/>
@@ -1512,6 +1513,8 @@ async function vTracker() {
     });
   };
   paintSession();
+  const crystalCanvas = $("#crystal-canvas");
+  if (crystalCanvas) initCrystalBall(crystalCanvas, wrap);
   /* ---- subjects ---- */
   document.querySelectorAll(".add-toggle").forEach((b) => {
     b.onclick = () => { const r = $("#add-row"); if (r) { r.classList.toggle("open"); const n = $("#sub-name"); if (n && r.classList.contains("open")) n.focus(); } };
@@ -1550,6 +1553,138 @@ async function vTracker() {
    whose circled bubble glides up and down as you drag. Dots above the
    bubble are pale violet, below it pink — the thermostat's white/orange,
    translated into Duora's colours. */
+
+/* Crystalized Ball (React Bits animation, canvas port): a glass ball with
+   crystal facets, glowing dust swirling inside, and a crackling electric
+   rim. The hue slowly cycles through the spectrum so the timer always
+   feels alive; the dust leans toward your finger/cursor, and the rim
+   surges near it. Runs only while the tracker ring is on screen. */
+function initCrystalBall(canvas, wrapEl) {
+  if (!canvas || canvas.dataset.live) return;
+  canvas.dataset.live = "1";
+  const ctx = canvas.getContext && canvas.getContext("2d");
+  if (!ctx) return;
+  const S = canvas.width, C = S / 2, R = S * 0.455;
+  let seed = 1234567;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  // crystal facet points inside the disc
+  const pts = [[0, 0]];
+  const rings = [[6, 0.34], [9, 0.62], [13, 0.9]];
+  rings.forEach(([n, rf], ri) => {
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + ri * 0.5 + rnd() * 0.3;
+      const rr = R * rf * (0.9 + rnd() * 0.18);
+      pts.push([Math.cos(a) * rr, Math.sin(a) * rr]);
+    }
+  });
+  const facets = [];
+  for (let i = 0; i < 44; i++) {
+    const a = pts[Math.floor(rnd() * pts.length)], b = pts[Math.floor(rnd() * pts.length)], c = pts[Math.floor(rnd() * pts.length)];
+    if (a === b || b === c || a === c) continue;
+    facets.push({ a, b, c, dh: rnd() * 46 - 23, al: 0.05 + rnd() * 0.1, ph: rnd() * Math.PI * 2 });
+  }
+  const dust = [];
+  for (let i = 0; i < 30; i++) dust.push({
+    ang: rnd() * Math.PI * 2, rad: (0.14 + rnd() * 0.76) * R,
+    sz: 1 + rnd() * 2.4, sp: (0.12 + rnd() * 0.5) * (rnd() > 0.5 ? 1 : -1),
+    ph: rnd() * Math.PI * 2, wob: 2 + rnd() * 5,
+  });
+  let arcs = [], arcTimer = 0;
+  const newArcs = (hue) => {
+    arcs = [];
+    const n = 6 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < n; i++) arcs.push({ a0: Math.random() * Math.PI * 2, len: 0.12 + Math.random() * 0.3, al: 0.3 + Math.random() * 0.65, hue: hue + (Math.random() * 36 - 18) });
+  };
+  let px = 0, py = 0, tx = 0, ty = 0, pAng = null;
+  if (wrapEl) {
+    wrapEl.addEventListener("pointermove", (e) => {
+      const r = wrapEl.getBoundingClientRect();
+      tx = ((e.clientX - r.left) / r.width - 0.5) * 2;
+      ty = ((e.clientY - r.top) / r.height - 0.5) * 2;
+      pAng = Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2));
+    }, { passive: true });
+    wrapEl.addEventListener("pointerleave", () => { tx = ty = 0; pAng = null; }, { passive: true });
+  }
+  let last = performance.now(), rot = 0;
+  const frame = (now) => {
+    if (!canvas.isConnected) { delete canvas.dataset.live; return; }
+    const dt = Math.min(50, now - last); last = now;
+    const paused = wrapEl && wrapEl.classList.contains("paused");
+    const live = wrapEl && wrapEl.classList.contains("live");
+    const speed = paused ? 0.3 : live ? 1.2 : 0.8;
+    const hue = (258 + now * 0.006) % 360; // full slow colour cycle
+    rot += dt * 0.00004 * speed;
+    px += (tx - px) * 0.05; py += (ty - py) * 0.05;
+    ctx.clearRect(0, 0, S, S);
+    ctx.save();
+    ctx.translate(C + px * 7, C + py * 7);
+    // glass body
+    const g = ctx.createRadialGradient(-R * 0.35, -R * 0.4, R * 0.1, 0, 0, R);
+    g.addColorStop(0, `hsla(${hue}, 85%, 78%, 0.20)`);
+    g.addColorStop(0.55, `hsla(${hue + 24}, 80%, 60%, 0.10)`);
+    g.addColorStop(1, `hsla(${hue + 48}, 85%, 45%, 0.16)`);
+    ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fillStyle = g; ctx.fill();
+    // facets
+    ctx.save(); ctx.rotate(rot);
+    ctx.beginPath(); ctx.arc(0, 0, R - 1, 0, Math.PI * 2); ctx.clip();
+    for (const f of facets) {
+      const tw = 0.75 + 0.25 * Math.sin(now * 0.001 + f.ph);
+      ctx.beginPath();
+      ctx.moveTo(f.a[0], f.a[1]); ctx.lineTo(f.b[0], f.b[1]); ctx.lineTo(f.c[0], f.c[1]); ctx.closePath();
+      ctx.fillStyle = `hsla(${hue + f.dh}, 85%, 66%, ${(f.al * tw * (paused ? 0.7 : 1)).toFixed(3)})`;
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.07)"; ctx.lineWidth = 1; ctx.stroke();
+    }
+    ctx.restore();
+    // glowing dust, swirling
+    ctx.save();
+    ctx.beginPath(); ctx.arc(0, 0, R - 1, 0, Math.PI * 2); ctx.clip();
+    for (const d of dust) {
+      d.ang += dt * 0.001 * d.sp * speed;
+      const rr = d.rad + Math.sin(now * 0.001 + d.ph) * d.wob;
+      const x = Math.cos(d.ang) * rr + px * 10, y = Math.sin(d.ang) * rr + py * 10;
+      const tw = 0.45 + 0.55 * Math.abs(Math.sin(now * 0.0016 + d.ph));
+      const dg = ctx.createRadialGradient(x, y, 0, x, y, d.sz * 4);
+      dg.addColorStop(0, `hsla(${hue + 30}, 95%, 78%, ${(0.75 * tw).toFixed(3)})`);
+      dg.addColorStop(1, "hsla(0, 0%, 100%, 0)");
+      ctx.beginPath(); ctx.arc(x, y, d.sz * 4, 0, Math.PI * 2); ctx.fillStyle = dg; ctx.fill();
+    }
+    ctx.restore();
+    // gloss highlight
+    const hg = ctx.createRadialGradient(-R * 0.38, -R * 0.46, 2, -R * 0.38, -R * 0.46, R * 0.75);
+    hg.addColorStop(0, "rgba(255,255,255,0.20)"); hg.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fillStyle = hg; ctx.fill();
+    // electric rim: soft ring + crackling arcs that regenerate and flicker
+    ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2);
+    ctx.strokeStyle = `hsla(${hue}, 90%, 70%, 0.35)`; ctx.lineWidth = 2; ctx.stroke();
+    arcTimer -= dt;
+    if (arcTimer <= 0) { newArcs(hue); arcTimer = 90 + Math.random() * 70; }
+    for (const a of arcs) {
+      let boost = 1;
+      if (pAng !== null) {
+        let dd = Math.abs(((a.a0 - pAng + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+        if (dd < 0.7) boost = 1.7;
+      }
+      ctx.beginPath();
+      const segs = 6;
+      for (let i = 0; i <= segs; i++) {
+        const ang = a.a0 + (a.len * i) / segs;
+        const jr = R + (Math.random() - 0.5) * 5;
+        const x = Math.cos(ang) * jr, y = Math.sin(ang) * jr;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = `hsla(${a.hue}, 95%, 74%, ${Math.min(1, a.al * boost * (0.6 + Math.random() * 0.4)).toFixed(3)})`;
+      ctx.lineWidth = 1.6;
+      ctx.shadowColor = `hsla(${a.hue}, 95%, 65%, 0.9)`; ctx.shadowBlur = 7;
+      ctx.stroke(); ctx.shadowBlur = 0;
+    }
+    ctx.restore();
+    requestAnimationFrame(frame);
+  };
+  newArcs(265);
+  requestAnimationFrame(frame);
+}
+
 function openTimeDial(initialMins, onSave) {
   const MIN = 5, MAX = 180, STEP = 5;
   let val = Math.min(MAX, Math.max(MIN, Math.round((initialMins || 25) / STEP) * STEP));
@@ -1590,27 +1725,34 @@ function openTimeDial(initialMins, onSave) {
       d.className = "dial-dot" + (v < val ? " below" : v > val ? " above" : " at");
     });
     const frac = (MAX - val) / (MAX - MIN);
-    bubble.style.top = `calc(${(frac * 100).toFixed(2)}% )`;
+    const railH = rail.clientHeight || 322;
+    bubble.style.transform = `translate(-50%, -50%) translateY(${((frac - 0.5) * railH).toFixed(1)}px)`;
     div.querySelectorAll(".dial-chip").forEach((c) => c.classList.toggle("on", Number(c.dataset.m) === val));
   };
+  let dragging = false;
   const setVal = (v) => {
     const nv = Math.min(MAX, Math.max(MIN, Math.round(v / STEP) * STEP));
     if (nv === val) return;
     val = nv; paint();
-    big.classList.remove("pop"); void big.offsetWidth; big.classList.add("pop");
+    if (!dragging) { big.classList.remove("pop"); void big.offsetWidth; big.classList.add("pop"); }
     if (navigator.vibrate) { try { navigator.vibrate(4); } catch (_) {} }
   };
   paint();
-  let dragging = false;
-  const fromEvent = (e) => {
+  let rafId = 0, pendingY = null;
+  const applyY = () => {
+    rafId = 0;
+    if (pendingY === null) return;
     const r = rail.getBoundingClientRect();
-    const frac = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+    const frac = Math.min(1, Math.max(0, (pendingY - r.top) / r.height));
+    pendingY = null;
     setVal(MAX - frac * (MAX - MIN));
   };
-  rail.addEventListener("pointerdown", (e) => { dragging = true; rail.setPointerCapture(e.pointerId); fromEvent(e); e.preventDefault(); });
-  rail.addEventListener("pointermove", (e) => { if (dragging) fromEvent(e); });
-  rail.addEventListener("pointerup", () => { dragging = false; });
-  rail.addEventListener("pointercancel", () => { dragging = false; });
+  const queueY = (y) => { pendingY = y; if (!rafId) rafId = requestAnimationFrame(applyY); };
+  rail.addEventListener("pointerdown", (e) => { dragging = true; rail.classList.add("dragging"); try { rail.setPointerCapture(e.pointerId); } catch (_) {} queueY(e.clientY); e.preventDefault(); });
+  rail.addEventListener("pointermove", (e) => { if (dragging) queueY(e.clientY); });
+  const endDrag = () => { dragging = false; rail.classList.remove("dragging"); };
+  rail.addEventListener("pointerup", endDrag);
+  rail.addEventListener("pointercancel", endDrag);
   div.addEventListener("wheel", (e) => { e.preventDefault(); setVal(val + (e.deltaY < 0 ? STEP : -STEP)); }, { passive: false });
   div.querySelectorAll(".dial-chip").forEach((c) => { c.onclick = () => setVal(Number(c.dataset.m)); });
   const close = () => div.remove();
