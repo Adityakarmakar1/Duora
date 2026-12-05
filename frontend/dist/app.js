@@ -1177,6 +1177,7 @@ async function vTracker() {
       </label>
     </div>
     <div class="session-flex">
+      <div class="timer-stage ${active ? (active.status === "paused" ? "stage-paused" : "stage-live") : "stage-idle"}" id="timer-stage">
       <div class="ring-wrap ${active ? (active.status === "paused" ? "paused" : "live") : ""}" id="ring-wrap">
         <div class="glass-sphere" aria-hidden="true"></div>
         <svg class="tring" viewBox="0 0 200 200">
@@ -1188,6 +1189,13 @@ async function vTracker() {
           <div class="ring-time" id="ring-time">25:00</div>
           <div class="ring-label" id="ring-label">Focus Time</div>
         </div>
+      </div>
+      <div class="timer-pill" id="timer-pill" aria-hidden="true">
+        <span class="tp-group"><span class="tp-num" id="tp-min">25</span><span class="tp-lab">MIN.</span></span>
+        <span class="tp-orb"></span>
+        <span class="tp-group"><span class="tp-num" id="tp-sec">00</span><span class="tp-lab">SEC.</span></span>
+        <span class="tp-reflect"></span>
+      </div>
       </div>
       <div class="session-side">
         ${active ? `
@@ -1297,6 +1305,14 @@ async function vTracker() {
      reload the page — the ticking is computed locally from timestamps,
      exactly like the server does, so the two stay in sync. ---- */
   const fg = $("#ring-fg"), timeEl = $("#ring-time"), labelEl = $("#ring-label"), wrap = $("#ring-wrap");
+  const stage = $("#timer-stage"), tpMin = $("#tp-min"), tpSec = $("#tp-sec");
+  /* the Pinterest morph: while a session runs, the sphere softly expands
+     into the MIN. / orb / SEC. pill; the pill numbers mirror the sphere */
+  const setPill = (totalSecs) => {
+    const t = Math.max(0, Math.floor(totalSecs));
+    if (tpMin) tpMin.textContent = String(Math.floor(t / 60)).padStart(2, "0");
+    if (tpSec) tpSec.textContent = String(t % 60).padStart(2, "0");
+  };
   const chipZone = document.querySelector(".session-chip");
   const sideZone = document.querySelector(".session-side");
   const fieldsZone = $("#mini-fields");
@@ -1314,18 +1330,20 @@ async function vTracker() {
     if (timeEl) timeEl.textContent = fmtMS(idleMins() * 60);
     if (labelEl) labelEl.textContent = "Focus Time";
     setRing(100);
+    setPill(idleMins() * 60);
   };
   const tick = () => {
     if (!cur || !timeEl) return;
     const el = sessionElapsed(cur);
     if (pomoLive) {
       const total = pomoLive * 60, remain = total - el;
-      if (remain >= 0) { timeEl.textContent = fmtMS(remain); labelEl.textContent = "Focus Time left"; setRing(el / total * 100); }
-      else { timeEl.textContent = fmtHMS(el); labelEl.textContent = "Focus complete · overtime"; setRing(100); }
+      if (remain >= 0) { timeEl.textContent = fmtMS(remain); labelEl.textContent = "Focus Time left"; setRing(el / total * 100); setPill(remain); }
+      else { timeEl.textContent = fmtHMS(el); labelEl.textContent = "Focus complete · overtime"; setRing(100); setPill(el); }
     } else {
       timeEl.textContent = fmtHMS(el);
       labelEl.textContent = cur.status === "paused" ? "Paused" : cur.session_type;
       setRing((el % 3600) / 36);
+      setPill(el);
     }
   };
   clearInterval(timerInterval); timerInterval = setInterval(tick, 1000);
@@ -1333,6 +1351,7 @@ async function vTracker() {
   function paintSession() {
     if (chipZone) chipZone.innerHTML = `${icon("activity", 15)}<span>Study Session</span>${cur ? `<span class="live-tag ${cur.status === "paused" ? "paused" : ""}">${cur.status === "paused" ? "PAUSED" : "● LIVE"}</span>` : ""}`;
     if (wrap) wrap.className = `ring-wrap ${cur ? (cur.status === "paused" ? "paused" : "live") : "editable"}`;
+    if (stage) stage.className = `timer-stage ${cur ? (cur.status === "paused" ? "stage-paused" : "stage-live") : "stage-idle"}`;
     if (fieldsZone) fieldsZone.style.display = cur ? "none" : "";
     if (sideZone) sideZone.innerHTML = cur ? `
           <div class="meta-chips">
@@ -1564,18 +1583,35 @@ async function vTracker() {
 
 
 /* Ecobee-style time dial (owner's reference, Duora-themed): a blurred
-   liquid-glass panel, a huge thin minutes number, and a vertical dotted rail
-   whose circled bubble glides up and down as you drag. Dots above the
-   bubble are pale violet, below it pink — the thermostat's white/orange,
-   translated into Duora's colours. */
+   liquid-glass panel, a huge thin minutes number, and a CURVED dotted
+   rail — the dots bow toward the number on a gentle arc and the circled
+   bubble glides along that arc as you drag. Dots above the bubble are
+   pale violet, below it pink — the thermostat's white/orange, translated
+   into Duora's colours. */
 
 function openTimeDial(initialMins, onSave) {
   const MIN = 5, MAX = 180, STEP = 5;
   let val = Math.min(MAX, Math.max(MIN, Math.round(initialMins || 25)));
   const div = document.createElement("div");
   div.className = "dial-overlay";
+  /* Curved dial: the dots sit on a gentle arc that bows toward the big
+     number in the middle (depth 15px), and the bubble travels along the
+     same arc. curveXAt(t) is shared by the dots, the arc line and the
+     bubble so all three always agree. t=0 is the top (MAX), t=1 the
+     bottom (MIN). */
+  const CURVE = 15;
+  const curveXAt = (t) => -CURVE * Math.sin(Math.PI * t);
   let dotsHtml = "";
-  for (let v = MAX; v >= MIN; v -= STEP) dotsHtml += `<span class="dial-dot" data-v="${v}"></span>`;
+  const dotCount = (MAX - MIN) / STEP + 1;
+  for (let i = 0; i < dotCount; i++) {
+    const v = MAX - i * STEP, t = i / (dotCount - 1);
+    dotsHtml += `<span class="dial-dot" data-v="${v}" style="top:${(t * 100).toFixed(2)}%;transform:translate(-50%,-50%) translateX(${curveXAt(t).toFixed(1)}px)"></span>`;
+  }
+  let arcD = "";
+  for (let s = 0; s <= 20; s++) {
+    const t = s / 20;
+    arcD += `${s === 0 ? "M" : "L"}${(27 + curveXAt(t)).toFixed(1)} ${(t * 100).toFixed(1)} `;
+  }
   div.innerHTML = `
   <div class="dial-panel">
     <div class="dial-flame">${icon("flame", 22)}</div>
@@ -1591,6 +1627,7 @@ function openTimeDial(initialMins, onSave) {
         </div>
       </div>
       <div class="dial-rail" id="dial-rail">
+        <svg class="dial-arc" viewBox="0 0 54 100" preserveAspectRatio="none" aria-hidden="true"><path d="${arcD}" vector-effect="non-scaling-stroke"/></svg>
         ${dotsHtml}
         <div class="dial-bubble" id="dial-bubble">${val}</div>
       </div>
@@ -1614,7 +1651,7 @@ function openTimeDial(initialMins, onSave) {
     });
     const frac = (MAX - val) / (MAX - MIN);
     const railH = rail.clientHeight || 322;
-    bubble.style.transform = `translate(-50%, -50%) translateY(${((frac - 0.5) * railH).toFixed(1)}px)`;
+    bubble.style.transform = `translate(-50%, -50%) translate(${curveXAt(frac).toFixed(1)}px, ${((frac - 0.5) * railH).toFixed(1)}px)`;
     div.querySelectorAll(".dial-chip").forEach((c) => c.classList.toggle("on", Number(c.dataset.m) === val));
   };
   let dragging = false;
