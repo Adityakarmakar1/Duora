@@ -2337,10 +2337,10 @@ async function vStudyDate() {
       <button class="sd-cta" id="sd-create-btn">Create Study Date →</button>
     </section>
     <section class="sd-tiles">
-      <button class="sd-tile" id="sd-tile-date">${icon("calendar", 22)}<b>Pick a Date</b><span>Choose when to study</span></button>
-      <button class="sd-tile" id="sd-tile-time">${icon("tracker", 22)}<b>Set Time</b><span>Set your study slot</span></button>
-      <button class="sd-tile" id="sd-tile-meeting">${icon("video", 22)}<b>Add Meeting</b><span>Start a study call now</span></button>
-      <button class="sd-tile" id="sd-tile-theme">${icon("ai", 22)}<b>Add Theme</b><span>Make it special</span></button>
+      <button class="sd-tile" id="sd-tile-date"><span class="sd-tile-ic">${icon("calendar", 20)}</span><b>Pick a Date</b><span>Choose when to study</span></button>
+      <button class="sd-tile" id="sd-tile-time"><span class="sd-tile-ic">${icon("tracker", 20)}</span><b>Set Time</b><span>Set your study slot</span></button>
+      <button class="sd-tile" id="sd-tile-meeting"><span class="sd-tile-ic">${icon("video", 20)}</span><b>Add Meeting</b><span>Start a study call now</span></button>
+      <button class="sd-tile" id="sd-tile-theme"><span class="sd-tile-ic">${icon("ai", 20)}</span><b>Add Theme</b><span>Make it special</span></button>
     </section>
     <section class="card sd-upcoming">
       <div class="row"><h3 style="margin:0" class="grow">⭐ Upcoming Study Date</h3><button class="linklike" id="sd-viewall">${sdState.showAll ? "Hide" : "View All →"}</button></div>
@@ -2370,16 +2370,16 @@ async function vStudyDate() {
         <div class="sd-stats-main">
           <div class="sd-donut">
             <svg viewBox="0 0 84 84">
-              <circle cx="42" cy="42" r="34" fill="none" stroke="var(--border)" stroke-width="9"/>
-              <circle cx="42" cy="42" r="34" fill="none" stroke="url(#sdDonutGrad)" stroke-width="9" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${(C * (1 - sharePct / 100)).toFixed(1)}" transform="rotate(-90 42 42)"/>
-              <defs><linearGradient id="sdDonutGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#A78BFA"/><stop offset="1" stop-color="#F0A6CA"/></linearGradient></defs>
+              <circle cx="42" cy="42" r="34" fill="none" stroke="rgba(255,255,255,.13)" stroke-width="9"/>
+              ${sharePct > 0 ? `<circle cx="42" cy="42" r="34" fill="none" stroke="url(#sdDonutGrad)" stroke-width="9" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${(C * (1 - sharePct / 100)).toFixed(1)}" transform="rotate(-90 42 42)"/>` : ""}
+              <defs><linearGradient id="sdDonutGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#A78BFA"/><stop offset=".55" stop-color="#60A5FA"/><stop offset="1" stop-color="#F0A6CA"/></linearGradient></defs>
             </svg>
-            <div class="sd-donut-c"><b>${sharePct}%</b><span>together</span></div>
+            <div class="sd-donut-c"><span class="sd-donut-heart">${icon("studydate", 13)}</span><b>${sharePct}%</b><span>together</span></div>
           </div>
           <div class="sd-stat-rows">
-            <div><span>💜 <b>${totalDates}</b></span><span class="small muted">Total Dates</span></div>
-            <div><span>🕖 <b>${togetherLabel}</b></span><span class="small muted">Together</span></div>
-            <div><span>🌱 <b>${plant.connected ? esc(plant.stage) : "—"}</b></span><span class="small muted">${plant.connected ? `Study Couple Plant · ${plant.energy} energy` : "Connect a partner to grow your plant"}</span></div>
+            <div class="sd-stat"><span class="sd-stat-ic pink">${icon("studydate", 17)}</span><div><b>${totalDates}</b><span>Total Dates</span></div></div>
+            <div class="sd-stat"><span class="sd-stat-ic violet">${icon("tracker", 17)}</span><div><b>${togetherLabel}</b><span>Together</span></div></div>
+            <div class="sd-stat"><span class="sd-stat-ic green">${icon("journey", 17)}</span><div><b>${plant.connected ? esc(plant.stage) : "—"}</b><span>${plant.connected ? `Study Couple · ${plant.energy} energy` : "Connect a partner to grow your plant"}</span></div></div>
           </div>
         </div>
         <p class="sd-tip">💡 A perfect study date is the perfect blend of focus and fun! ✨</p>
