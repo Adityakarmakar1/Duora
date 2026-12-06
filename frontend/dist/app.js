@@ -366,6 +366,10 @@ const ICON_PATHS = {
   plus: `<path d="M12 5v14M5 12h14"/>`,
   rotate: `<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>`,
   video: `<path d="m22 8-6 4 6 4V8Z"/><rect x="2" y="6" width="14" height="12" rx="2"/>`,
+  mic: `<path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4M8 22h8"/>`,
+  monitor: `<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 8v5M9.5 10.5 12 8l2.5 2.5M8 21h8M12 17v4"/>`,
+  phone: `<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.13.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.45c.9.34 1.84.57 2.8.7A2 2 0 0 1 22 16.9z"/>`,
+  smile: `<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/>`,
   checkcircle: `<circle cx="12" cy="12" r="9.2"/><path d="m8.4 12.4 2.4 2.4 4.8-5.4"/>`,
   trophy: `<path d="M8 21h8M12 17.5V21M7.5 4h9v5a4.5 4.5 0 0 1-9 0z"/><path d="M7.5 5.5H4.2A1.2 1.2 0 0 0 3 6.7C3 8.9 4.6 10.2 7.5 10.2M16.5 5.5h3.3A1.2 1.2 0 0 1 21 6.7c0 2.2-1.6 3.5-4.5 3.5"/>`,
   code: `<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>`,
@@ -2456,8 +2460,8 @@ async function vRoom(room) {
     <h1 class="rm-title">${esc(room.name)}</h1>
     <span class="badge">${room.silent_mode ? "🤫 Silent mode on" : "Silent mode off"}</span>
     <span class="rm-pills">
-      <span class="rm-pill" id="rm-pill-video">📷 Video off</span>
-      <span class="rm-pill" id="rm-pill-mic">🎤 Mic off</span>
+      <span class="rm-pill" id="rm-pill-video"><i class="rm-dot"></i><span>Video off</span></span>
+      <span class="rm-pill" id="rm-pill-mic"><i class="rm-dot"></i><span>Mic off</span></span>
     </span>
   </div>
   <div class="card room-together">
@@ -2474,7 +2478,7 @@ async function vRoom(room) {
   <div class="rm-grid">
     <div class="rm-main">
       <section class="card rm-stage-card" id="rm-stage-card" data-amb="nebula">
-        <div class="rm-stage-head"><h3 style="margin:0">Video</h3><span class="rm-conn" id="rm-conn">● Camera off</span></div>
+        <div class="rm-vid-head"><h3 style="margin:0">Video</h3><span class="rm-conn" id="rm-conn">● Camera off</span></div>
         <div class="rm-tiles">
           <div class="rm-tile">
             <div class="rm-media" id="lk-local"></div>
@@ -2489,14 +2493,14 @@ async function vRoom(room) {
         </div>
         ${tokenInfo.configured
           ? `<div class="rm-joinrow" id="rm-joinrow">
-               <button id="lk-join">🎥 Join with camera & mic</button>
+               <button id="lk-join">${icon("video", 16)} Join with camera & mic</button>
                <p class="small muted" style="margin:8px 0 0">Camera and mic stay off until you join. Sharing uses your browser's own permission prompt — nothing is ever captured silently.</p>
              </div>
              <div class="rm-controls" id="rm-controls" hidden>
-               <button class="rm-ctl" id="lk-mic" title="Mute or unmute">🎤</button>
-               <button class="rm-ctl" id="lk-cam" title="Camera on or off">📷</button>
-               <button class="rm-ctl" id="lk-screen" title="Share your screen">🖥️</button>
-               <button class="rm-leave" id="lk-leave">📞 Leave Call</button>
+               <button class="rm-ctl" id="lk-mic" title="Mute or unmute">${icon("mic", 20)}</button>
+               <button class="rm-ctl" id="lk-cam" title="Camera on or off">${icon("video", 20)}</button>
+               <button class="rm-ctl" id="lk-screen" title="Share your screen">${icon("monitor", 20)}</button>
+               <button class="rm-leave" id="lk-leave">${icon("phone", 16)} Leave Call</button>
              </div>`
           : `<p class="small" style="color:var(--warning)">${esc(tokenInfo.message || "Video pending — LiveKit is not configured on this server.")}</p>
              <p class="small muted">Everything else in this room works now: chat, shared Pomodoro, notes and whiteboard.</p>`}
@@ -2528,8 +2532,13 @@ async function vRoom(room) {
           ${["❤️","👍","☕","🔥","📚","✨"].map(e => `<button class="secondary" data-react="${e}">${e}</button>`).join("")}
         </div>
         <div class="row" style="margin-top:8px">
+          <button class="secondary rm-emoji-btn" id="chat-emoji" title="Emoji">${icon("smile", 19)}</button>
           <input id="chat-input" placeholder="Message…" class="grow">
           <button id="chat-send">Send</button>
+        </div>
+        <div class="emoji-panel" id="emoji-panel" hidden>
+          <input id="emoji-search" placeholder="Search emoji" autocomplete="off">
+          <div class="emoji-grid" id="emoji-grid"></div>
         </div>
       </section>
       <section class="card rm-notes">
@@ -2567,8 +2576,8 @@ async function vRoom(room) {
   let inCall = false, remoteIn = false, micOn = true, camOn = true;
   const paintCall = () => {
     const pv = $("#rm-pill-video"), pm = $("#rm-pill-mic"), conn = $("#rm-conn");
-    if (pv) { pv.textContent = inCall && camOn ? "📷 Video on" : "📷 Video off"; pv.classList.toggle("on", inCall && camOn); }
-    if (pm) { pm.textContent = inCall && micOn ? "🎤 Mic on" : "🎤 Mic off"; pm.classList.toggle("on", inCall && micOn); }
+    if (pv) { pv.querySelector("span").textContent = inCall && camOn ? "Video on" : "Video off"; pv.classList.toggle("on", inCall && camOn); }
+    if (pm) { pm.querySelector("span").textContent = inCall && micOn ? "Mic on" : "Mic off"; pm.classList.toggle("on", inCall && micOn); }
     if (conn) conn.textContent = !inCall ? "● Camera off"
       : remoteIn ? "● 2 participants · Connected" : "● 1 participant · Waiting for partner";
     const jl = $("#rm-local-live"), rl = $("#rm-remote-live");
@@ -2581,8 +2590,9 @@ async function vRoom(room) {
     if (jr) jr.hidden = inCall;
     if (ct) ct.hidden = !inCall;
     const mic = $("#lk-mic"), cam = $("#lk-cam");
-    if (mic) mic.classList.toggle("off", !micOn);
-    if (cam) cam.classList.toggle("off", !camOn);
+    if (mic) { mic.classList.toggle("off", inCall && !micOn); mic.classList.toggle("live", inCall && micOn); }
+    if (cam) { cam.classList.toggle("off", inCall && !camOn); cam.classList.toggle("live2", inCall && camOn); }
+    if (conn) conn.classList.toggle("ok", inCall && remoteIn);
   };
   paintCall();
   /* Shared Pomodoro bar. */
@@ -2625,29 +2635,87 @@ async function vRoom(room) {
     if (!roomShellEl || !document.body.contains(roomShellEl)) { clearInterval(roomTimerIv); return; }
     paintRoomTimer();
   }, 1000);
-  // chat — fixed-height scroll area; only follows new messages when already near the bottom
-  const loadChat = async () => {
+  // chat — fixed-height scroll area. Sending is optimistic: the message
+  // paints instantly and the 3s poll reconciles it with the server copy
+  // (pending copies are dropped once the server echoes them back).
+  let lastMsgs = [], pendingMsgs = [];
+  const renderChat = (msgs) => {
     const box = $("#chat-box");
     if (!box) return;
     const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 90;
-    const msgs = await api(`/api/rooms/${room.id}/chat`);
-    box.innerHTML = msgs.map(m => m.kind === "reaction"
+    pendingMsgs = pendingMsgs.filter(p => !msgs.some(m =>
+      m.user_id === me.user.id && m.kind === p.kind && m.text === p.text &&
+      new Date(m.created_at).getTime() > p.ts - 8000));
+    const all = msgs.concat(pendingMsgs.map(p => ({
+      user_id: me.user.id, author: me.user.name, text: p.text, kind: p.kind,
+      created_at: new Date(p.ts).toISOString(), pending: true,
+    })));
+    box.innerHTML = all.map(m => m.kind === "reaction"
       ? `<div class="chatmsg ${m.user_id === me.user.id ? "mine" : ""}" style="font-size:20px">${esc(m.text)}</div>`
-      : `<div class="chatmsg ${m.user_id === me.user.id ? "mine" : ""}"><b>${esc(m.author)}</b> · <span class="small">${new Date(m.created_at).toLocaleTimeString()}</span><br>${esc(m.text)}</div>`).join("");
+      : `<div class="chatmsg ${m.user_id === me.user.id ? "mine" : ""}"${m.pending ? ' style="opacity:.6"' : ""}><b>${esc(m.author)}</b> · <span class="small">${new Date(m.created_at).toLocaleTimeString()}</span><br>${esc(m.text)}</div>`).join("");
     if (nearBottom) box.scrollTop = box.scrollHeight;
+  };
+  const loadChat = async () => {
+    try { lastMsgs = await api(`/api/rooms/${room.id}/chat`); renderChat(lastMsgs); } catch (_) {}
   };
   await loadChat();
   { const box = $("#chat-box"); if (box) box.scrollTop = box.scrollHeight; }
   chatInterval = setInterval(loadChat, 3000);
   const sendChat = async (text, kind = "text") => {
     if (!text) return;
-    await api(`/api/rooms/${room.id}/chat`, { method: "POST", body: JSON.stringify({ text, kind }) });
-    $("#chat-input").value = "";
-    loadChat();
+    const p = { text, kind, ts: Date.now() };
+    pendingMsgs.push(p);
+    renderChat(lastMsgs);
+    { const box = $("#chat-box"); if (box) box.scrollTop = box.scrollHeight; }
+    if (kind === "text") $("#chat-input").value = "";
+    try {
+      await api(`/api/rooms/${room.id}/chat`, { method: "POST", body: JSON.stringify({ text, kind }) });
+      loadChat();
+    } catch (e) {
+      pendingMsgs = pendingMsgs.filter(x => x !== p);
+      renderChat(lastMsgs);
+      toast("Message failed: " + e.message);
+    }
   };
   $("#chat-send").onclick = () => sendChat($("#chat-input").value.trim());
   $("#chat-input").onkeydown = (e) => { if (e.key === "Enter") sendChat($("#chat-input").value.trim()); };
   document.querySelectorAll("[data-react]").forEach(b => b.onclick = () => sendChat(b.dataset.react, "reaction"));
+  // Emoji picker (WhatsApp-style): search + grid, inserts at the cursor.
+  const EMOJIS = [
+    ["😀","grinning happy smile"],["😁","beaming smile teeth"],["😂","joy laugh tears"],["🤣","rofl laughing"],["😊","blush smile happy"],["😍","heart eyes love"],["😘","kiss blowing"],["😎","cool sunglasses"],["🤩","star struck wow"],["🥳","party celebrate"],["😴","sleepy tired"],["🤯","mind blown explode"],["🥺","pleading puppy eyes"],["😢","cry sad tear"],["😭","sob crying loud"],["😅","sweat smile relief"],["🙂","slight smile"],["🙃","upside down silly"],["😉","wink"],["😋","yum tasty food"],["🤓","nerd glasses geek"],["🧐","monocle curious"],["😇","angel innocent halo"],["🥰","in love hearts"],["😌","relieved calm"],["🤔","thinking hmm"],["🤨","raised eyebrow sceptical"],["😐","neutral straight"],["🙄","eye roll annoyed"],["😬","grimace awkward"],["🤐","zipper mouth secret"],["😷","mask sick"],["🤒","thermometer ill"],["😈","devil purple evil"],["💀","skull dead"],["👻","ghost"],["🤖","robot"],["🎃","pumpkin halloween"],
+    ["👍","thumbs up yes ok"],["👎","thumbs down no"],["👏","clap applause bravo"],["🙌","raised hands celebrate"],["🙏","pray please thanks folded"],["💪","muscle strong flex"],["🤝","handshake deal together"],["✌️","peace victory"],["🤞","fingers crossed luck"],["👌","ok perfect"],["👋","wave hello hi bye"],["🫡","salute respect"],["🤙","call me hang loose"],["🖐️","hand raised stop"],["✋","hand stop high five"],["👊","fist bump power"],["🫶","heart hands love"],["❤️","red heart love"],["🧡","orange heart"],["💛","yellow heart"],["💚","green heart"],["💙","blue heart"],["💜","purple heart"],["🖤","black heart"],["🤍","white heart"],["💔","broken heart sad"],["💕","two hearts"],["💖","sparkling heart"],["💯","hundred perfect score"],["🔥","fire hot lit"],["⭐","star"],["🌟","glowing star"],["✨","sparkles magic"],["💡","idea bulb light"],["🎯","target goal dart"],["🏆","trophy win champion"],["🥇","gold medal first"],["🎉","party popper celebrate"],["🎊","confetti party"],["🎂","birthday cake"],["🍕","pizza food"],["☕","coffee tea hot"],["🍔","burger food"],["🍟","fries food"],["🍩","donut sweet"],["🍫","chocolate sweet"],["🍿","popcorn movie"],["🥤","drink soda cup"],
+    ["📚","books study read"],["📖","open book reading"],["✏️","pencil write"],["📝","memo notes write"],["📌","pin location mark"],["📎","paperclip attach"],["✂️","scissors cut"],["📐","ruler triangle maths"],["🧮","abacus maths count"],["💻","laptop computer"],["📱","phone mobile"],["🎧","headphones music study"],["⏰","alarm clock time"],["⌛","hourglass time wait"],["📅","calendar date"],["✅","check mark done"],["❌","cross wrong no"],["❓","question mark doubt"],["❗","exclamation important"],["💬","speech bubble chat"],["💭","thought bubble think"],["👀","eyes look watch"],["🧠","brain smart think"],["🎓","graduation cap degree"],["🏫","school building"],["✍️","writing hand pen"],["🔍","search magnifier find"],["🔬","microscope science"],["🧪","test tube experiment"],["🌍","globe earth world"],["🌙","moon night"],["☀️","sun day bright"],["⚡","lightning energy fast"],["🚀","rocket launch fast"],["🎮","game controller play"],["🎵","music note"],["🎸","guitar music"],["⚽","football soccer sport"],["🏀","basketball sport"],["🏏","cricket sport"],["🚴","bicycle cycle ride"],["🏃","running runner fast"],["💤","zzz sleep"],["🤝","handshake"],["👩‍💻","woman technologist coder"],["👨‍💻","man technologist coder"]
+  ];
+  const emojiPanel = $("#emoji-panel"), emojiGrid = $("#emoji-grid"), emojiSearch = $("#emoji-search");
+  if (emojiPanel && emojiGrid && emojiSearch) {
+    const paintEmojiGrid = (q) => {
+      const query = (q || "").trim().toLowerCase();
+      const list = EMOJIS.filter(([, n]) => !query || n.includes(query));
+      emojiGrid.innerHTML = list.length
+        ? list.map(([e]) => `<button type="button" class="emoji-cell" data-emoji="${e}">${e}</button>`).join("")
+        : `<div class="small muted" style="grid-column:1/-1;padding:8px">No emoji matches that search.</div>`;
+      emojiGrid.querySelectorAll("[data-emoji]").forEach(b => b.onclick = () => {
+        const inp = $("#chat-input");
+        const a = inp.selectionStart ?? inp.value.length, b2 = inp.selectionEnd ?? inp.value.length;
+        inp.value = inp.value.slice(0, a) + b.dataset.emoji + inp.value.slice(b2);
+        inp.focus();
+        try { inp.setSelectionRange(a + b.dataset.emoji.length, a + b.dataset.emoji.length); } catch (_) {}
+      });
+    };
+    paintEmojiGrid("");
+    $("#chat-emoji").onclick = (ev) => {
+      ev.stopPropagation();
+      emojiPanel.hidden = !emojiPanel.hidden;
+      if (!emojiPanel.hidden) emojiSearch.focus();
+    };
+    emojiSearch.oninput = () => paintEmojiGrid(emojiSearch.value);
+    emojiPanel.addEventListener("click", (ev) => ev.stopPropagation());
+    const onDocClick = () => {
+      if (!document.body.contains(emojiPanel)) { document.removeEventListener("click", onDocClick); return; }
+      if (!emojiPanel.hidden) emojiPanel.hidden = true;
+    };
+    document.addEventListener("click", onDocClick);
+  }
   // notes + whiteboard
   $("#notes-save").onclick = async () => {
     await api(`/api/rooms/${room.id}`, { method: "PATCH", body: JSON.stringify({ notes: $("#room-notes").value }) });
