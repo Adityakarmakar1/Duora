@@ -364,6 +364,8 @@ const ICON_PATHS = {
   plus: `<path d="M12 5v14M5 12h14"/>`,
   rotate: `<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>`,
   video: `<path d="m22 8-6 4 6 4V8Z"/><rect x="2" y="6" width="14" height="12" rx="2"/>`,
+  checkcircle: `<circle cx="12" cy="12" r="9.2"/><path d="m8.4 12.4 2.4 2.4 4.8-5.4"/>`,
+  trophy: `<path d="M8 21h8M12 17.5V21M7.5 4h9v5a4.5 4.5 0 0 1-9 0z"/><path d="M7.5 5.5H4.2A1.2 1.2 0 0 0 3 6.7C3 8.9 4.6 10.2 7.5 10.2M16.5 5.5h3.3A1.2 1.2 0 0 1 21 6.7c0 2.2-1.6 3.5-4.5 3.5"/>`,
   code: `<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>`,
   laptop: `<path d="M3 19h18"/><path d="M5 6a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v9H5z"/>`,
 };
@@ -3192,44 +3194,330 @@ async function vGoals() {
 }
 
 
+/* ------------------------------------------------------------ Analytics
+   Redesigned after the owner's neon mockup: period switch (7/28 days —
+   partner daily history is only available for 28 days, so 30 would be
+   a lie), four gradient stat tiles with real sparklines and an honest
+   delta, a smooth progress chart with Study Time / Sessions / Tasks
+   tabs and a hover tooltip, a subject donut, partner consistency
+   rings, a real activity timeline, the stronger-together journey card,
+   and the weekly report + exports kept from before. Every number is
+   computed from the analytics/sessions/tasks/achievements/plant APIs. */
+let anState = { days: 28, tab: "time", showAll: false };
+let anData = null, anPeriodCache = null;
+const AN_SUBJ_COLORS = ["#A78BFA", "#60A5FA", "#F472B6", "#34D399", "#FBBF24", "#2DD4BF"];
+function anDayKey(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+function relTime(iso) {
+  const t = new Date(iso).getTime();
+  if (isNaN(t)) return "";
+  const s = Math.max(0, (Date.now() - t) / 1000);
+  if (s < 90) return "just now";
+  if (s < 3600) return Math.round(s / 60) + " minutes ago";
+  if (s < 86400) return Math.round(s / 3600) + (s < 7200 ? " hour ago" : " hours ago");
+  const d = Math.round(s / 86400);
+  return d === 1 ? "1 day ago" : d + " days ago";
+}
+function anSpark(vals, color) {
+  const w = 120, h = 30, max = Math.max(1, ...vals);
+  const pts = vals.map((v, i) => `${(i * (w / Math.max(1, vals.length - 1))).toFixed(1)},${(h - 3 - (v / max) * (h - 8)).toFixed(1)}`).join(" ");
+  return `<svg class="an-spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/></svg>`;
+}
+function anCountUp(el, target, fmt) {
+  if (!el) return;
+  const t0 = performance.now(), dur = 800;
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+    el.textContent = fmt(target * e);
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+function anComputePeriod() {
+  const { a, sessions, tasks } = anData;
+  const N = anState.days;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const days = [];
+  for (let i = N - 1; i >= 0; i--) { const d = new Date(today); d.setDate(d.getDate() - i); days.push(d); }
+  const keySet = new Set(days.map(anDayKey));
+  const prevSet = new Set();
+  for (let i = 2 * N - 1; i >= N; i--) { const d = new Date(today); d.setDate(d.getDate() - i); prevSet.add(anDayKey(d)); }
+  const mySecs = {}, myCount = {}, due = {}, subj = {};
+  let myTotal = 0, prevTotal = 0;
+  sessions.forEach(s => {
+    const k = anDayKey(new Date(s.started_at)), sec = s.duration_seconds || 0;
+    if (keySet.has(k)) {
+      mySecs[k] = (mySecs[k] || 0) + sec; myCount[k] = (myCount[k] || 0) + 1; myTotal += sec;
+      const sn = s.subject_name || "Unspecified"; subj[sn] = (subj[sn] || 0) + sec;
+    }
+    if (prevSet.has(k)) prevTotal += sec;
+  });
+  tasks.forEach(t => { if (t.deadline) { const k = anDayKey(new Date(t.deadline)); if (keySet.has(k)) due[k] = (due[k] || 0) + 1; } });
+  const pMap = {};
+  ((a.partner && a.partner.daily_last_28) || []).forEach(d => { pMap[d.date] = d.seconds; });
+  let paTotal = 0, paActive = 0;
+  const paSecs = {};
+  days.forEach(d => { const v = pMap[anDayKey(d)] || 0; paSecs[anDayKey(d)] = v; paTotal += v; if (v > 0) paActive++; });
+  const myActive = days.filter(d => (mySecs[anDayKey(d)] || 0) > 0).length;
+  return { days, mySecs, myCount, due, subj, myTotal, prevTotal, paTotal, paSecs,
+           myConsistency: Math.round(100 * myActive / N), paConsistency: Math.round(100 * paActive / N) };
+}
+function anChartSeries() {
+  const P = anPeriodCache;
+  if (anState.tab === "sessions") return { vals: P.days.map(d => P.myCount[anDayKey(d)] || 0), fmt: v => `${Math.round(v)} session${Math.round(v) === 1 ? "" : "s"}`, sub: "Your sessions per day" };
+  if (anState.tab === "tasks") return { vals: P.days.map(d => P.due[anDayKey(d)] || 0), fmt: v => `${Math.round(v)} due`, sub: "Tasks due per day (by deadline)" };
+  return { vals: P.days.map(d => (P.mySecs[anDayKey(d)] || 0) / 3600), fmt: v => `${v.toFixed(1)}h`, sub: "Your daily study time" };
+}
+function anSmoothPath(pts) {
+  if (pts.length < 2) return pts.length ? `M${pts[0][0]},${pts[0][1]}` : "";
+  let d = `M${pts[0][0]},${pts[0][1]}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+    d += `C${(p1[0] + (p2[0] - p0[0]) / 6).toFixed(1)},${(p1[1] + (p2[1] - p0[1]) / 6).toFixed(1)} ${(p2[0] - (p3[0] - p1[0]) / 6).toFixed(1)},${(p2[1] - (p3[1] - p1[1]) / 6).toFixed(1)} ${p2[0]},${p2[1]}`;
+  }
+  return d;
+}
+function paintAnChart() {
+  const wrap = $("#an-chart-wrap");
+  if (!wrap || !anPeriodCache) return;
+  const { vals, fmt, sub } = anChartSeries();
+  const days = anPeriodCache.days;
+  $("#an-chart-sub").textContent = sub;
+  document.querySelectorAll(".an-tab").forEach(t => t.classList.toggle("on", t.dataset.tab === anState.tab));
+  const w = 660, h = 216, pl = 38, pr = 14, pt = 18, pb = 28;
+  const rawMax = Math.max(1, ...vals);
+  const max = rawMax * 1.18;
+  const X = (i) => pl + (w - pl - pr) * (vals.length === 1 ? 0.5 : i / (vals.length - 1));
+  const Y = (v) => pt + (h - pt - pb) * (1 - v / max);
+  const pts = vals.map((v, i) => [X(i), Y(v)]);
+  const line = anSmoothPath(pts);
+  const area = `${line}L${X(vals.length - 1)},${h - pb}L${X(0)},${h - pb}Z`;
+  const ticks = [0, rawMax / 2, rawMax].map(v => `<text x="${pl - 7}" y="${Y(v) + 4}" text-anchor="end" class="an-axis">${anState.tab === "time" ? v.toFixed(v % 1 ? 1 : 0) + "h" : Math.round(v)}</text><line x1="${pl}" x2="${w - pr}" y1="${Y(v)}" y2="${Y(v)}" class="an-grid"/>`).join("");
+  const step = Math.max(1, Math.ceil(vals.length / 7));
+  const xlab = days.map((d, i) => i % step === 0 || i === days.length - 1 ? `<text x="${X(i)}" y="${h - 8}" text-anchor="middle" class="an-axis">${vals.length <= 7 ? d.toLocaleDateString("en-US", { weekday: "short" }) : d.toLocaleDateString("en-US", { month: "short", day: "numeric" })}</text>` : "").join("");
+  const dots = pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="3.4" class="an-dot"/>`).join("");
+  wrap.innerHTML = `
+    <svg class="an-chart" viewBox="0 0 ${w} ${h}">
+      <defs><linearGradient id="anArea" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#A78BFA" stop-opacity=".42"/><stop offset="1" stop-color="#A78BFA" stop-opacity=".02"/>
+      </linearGradient></defs>
+      ${ticks}
+      <path d="${area}" fill="url(#anArea)" class="an-area"/>
+      <path d="${line}" class="an-line" pathLength="1"/>
+      ${dots}
+      <circle id="an-hl" r="6.5" class="an-hl" opacity="0"/>
+      ${xlab}
+    </svg>
+    <div class="an-tip" id="an-tip"></div>`;
+  const svg = wrap.querySelector("svg"), tip = $("#an-tip"), hl = $("#an-hl");
+  wrap.onpointermove = (e) => {
+    const r = svg.getBoundingClientRect();
+    const fx = (e.clientX - r.left) / r.width;
+    const i = Math.max(0, Math.min(vals.length - 1, Math.round((fx * w - pl) / ((w - pl - pr) / Math.max(1, vals.length - 1)))));
+    hl.setAttribute("cx", pts[i][0]); hl.setAttribute("cy", pts[i][1]); hl.setAttribute("opacity", "1");
+    tip.style.display = "block";
+    tip.style.left = (pts[i][0] / w * 100) + "%";
+    tip.style.top = (pts[i][1] / h * 100) + "%";
+    tip.innerHTML = `<b>${fmt(vals[i])}</b><span>${days[i].toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</span>`;
+  };
+  wrap.onpointerleave = () => { tip.style.display = "none"; hl.setAttribute("opacity", "0"); };
+}
+function anActivityItems() {
+  const { sessions, ach, rooms } = anData;
+  const items = [];
+  sessions.slice(0, 10).forEach(s => items.push({ t: s.ended_at || s.started_at, icon: "tracker", cls: "violet", text: `You completed a ${fmtHMS(s.duration_seconds)} study session${s.subject_name ? " · " + esc(s.subject_name) : ""}` }));
+  ach.catalogue.filter(c => c.unlocked && c.unlocked_at).forEach(c => items.push({ t: c.unlocked_at, icon: "goals", cls: "amber", text: `Achievement unlocked: ${esc(c.label)} 👑` }));
+  rooms.slice(0, 6).forEach(r => items.push({ t: r.created_at, icon: "studydate", cls: "pink", text: `${r.created_by === me.user.id ? "You" : (me.partner ? esc(me.partner.name) : "Partner")} planned a study date: ${esc(r.name)}` }));
+  return items.filter(i => i.t).sort((x, y) => new Date(y.t) - new Date(x.t));
+}
+function paintAnActivity() {
+  const el = $("#an-activity");
+  if (!el) return;
+  const items = anActivityItems();
+  const show = anState.showAll ? items.slice(0, 12) : items.slice(0, 5);
+  el.innerHTML = show.map(i => `
+    <div class="an-act">
+      <span class="an-act-ic ${i.cls}">${icon(i.icon, 15)}</span>
+      <div class="grow"><div class="an-act-text">${i.text}</div></div>
+      <span class="small muted">${relTime(i.t)}</span>
+    </div>`).join("") || `<p class="muted small">No activity yet — finish a session and it will show up here.</p>`;
+}
+
 async function vAnalytics() {
   shell(`<h1>Analytics</h1><div class="card">Loading…</div>`);
-  const [a, report] = await Promise.all([api("/api/analytics"), api("/api/reports/weekly")]);
-  const maxDay = Math.max(60, ...a.mine.daily_last_28.map(d => d.seconds));
-  const dayBars = a.mine.daily_last_28.slice(-14).map(d =>
-    `<div class="bar-row"><span class="bar-label">${d.date.slice(5)}</span><span class="bar-track"><div class="bar-fill" style="width:${Math.round(100 * d.seconds / maxDay)}%"></div></span><span class="bar-val">${fmtHours(d.seconds)}</span></div>`).join("");
-  const subjectBars = Object.entries(a.mine.by_subject).map(([k, v]) => {
-    const max = Math.max(1, ...Object.values(a.mine.by_subject));
-    return `<div class="bar-row"><span class="bar-label">${esc(k)}</span><span class="bar-track"><div class="bar-fill" style="width:${Math.round(100 * v / max)}%;background:var(--accent2)"></div></span><span class="bar-val">${fmtHours(v)}</span></div>`;
-  }).join("") || `<p class="muted small">No data yet.</p>`;
+  const [a, sessions, tasks, ach, plant, report, rooms] = await Promise.all([
+    api("/api/analytics"), api("/api/sessions"), api("/api/tasks"),
+    api("/api/achievements"), api("/api/plant"), api("/api/reports/weekly"), api("/api/rooms"),
+  ]);
+  anData = { a, sessions, tasks, ach, plant, report, rooms };
+  anPeriodCache = anComputePeriod();
+  const P = anPeriodCache;
+  const hours = P.myTotal / 3600;
+  const hoursFmt = (v) => (v >= 100 ? Math.round(v) : Math.round(v * 10) / 10) + "h";
+  const delta = P.prevTotal > 0 ? Math.round(100 * (P.myTotal - P.prevTotal) / P.prevTotal) : null;
+  const doneTasks = tasks.filter(t => t.done).length;
+  const taskPct = tasks.length ? Math.round(100 * doneTasks / tasks.length) : 0;
+  const stages = ["Seed", "Sprout", "Seedling", "Young plant", "Blooming", "Flourishing", "Garden"];
+  const level = plant.connected ? Math.max(1, stages.indexOf(plant.stage) + 1) : 0;
+  const last7 = (obj) => P.days.slice(-7).map(d => obj[anDayKey(d)] || 0);
+  const subjEntries = Object.entries(P.subj).sort((x, y) => y[1] - x[1]);
+  const topSubj = subjEntries.slice(0, 4);
+  const otherSecs = subjEntries.slice(4).reduce((acc, [, v]) => acc + v, 0);
+  if (otherSecs > 0) topSubj.push(["Others", otherSecs]);
+  const C = 213.63;
+  let acc = 0;
+  const donutSegs = P.myTotal > 0 ? topSubj.map(([k, v], i) => {
+    const frac = v / P.myTotal;
+    const seg = `<circle cx="42" cy="42" r="34" fill="none" stroke="${AN_SUBJ_COLORS[i % AN_SUBJ_COLORS.length]}" stroke-width="9" stroke-dasharray="${(frac * C).toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="${(-acc * C).toFixed(1)}" transform="rotate(-90 42 42)" class="an-dseg" style="animation-delay:${(i * 0.09).toFixed(2)}s"/>`;
+    acc += frac;
+    return seg;
+  }).join("") : "";
+  const ring = (pct, grad) => {
+    const c = 157.08;
+    return `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="25" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="7"/>
+      <circle cx="32" cy="32" r="25" fill="none" stroke="${grad}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${(c * (1 - pct / 100)).toFixed(1)}" transform="rotate(-90 32 32)"/></svg>`;
+  };
   shell(`
-  <h1>Analytics</h1>
-  <div class="grid">
-    <div class="card"><div class="stat-num">${fmtHours(a.mine.total_seconds)}</div><div class="stat-label">Your total study time</div>
-      <div class="small muted">${a.mine.session_count} sessions · avg ${fmtHMS(a.mine.average_session_seconds)} per session · avg ${fmtHours(a.mine.average_daily_seconds)}/active day</div></div>
-    ${a.partner ? `<div class="card"><div class="stat-num">${fmtHours(a.combined.total_seconds)}</div><div class="stat-label">Combined</div>
-      <div class="small muted">You ${fmtHours(a.mine.total_seconds)} · ${esc(me.partner.name)} ${fmtHours(a.partner.total_seconds)} — a team total, not a contest.</div></div>` : ""}
-    <div class="card"><div class="stat-num">${a.mine.most_productive_hour === null ? "—" : a.mine.most_productive_hour + ":00"}</div><div class="stat-label">Your most productive hour</div>
-      <div class="small muted">${a.mine.pomodoro_count} Pomodoros completed · streak ${a.mine.streak_days} days</div></div>
-    ${a.focus_compatibility ? `<div class="card"><div class="stat-num">🤝</div><div class="stat-label">Focus compatibility</div><div class="small muted">${esc(a.focus_compatibility.message)}</div></div>` : ""}
-  </div>
-  <div class="card"><h3 style="margin-top:0">Last 14 days</h3>${dayBars}</div>
-  <div class="card"><h3 style="margin-top:0">Subject distribution</h3>${subjectBars}
-    <p class="small muted">Session types: ${Object.entries(a.mine.by_type).map(([k, v]) => `${esc(k)} × ${v}`).join(" · ") || "none yet"}</p></div>
-  <div class="card">
-    <h3 style="margin-top:0">Weekly couple report — week of ${esc(report.week_start)}</h3>
-    <div class="list-row"><span>Combined study</span><b>${fmtHours(report.combined_seconds)}</b></div>
-    <div class="list-row"><span>You</span><span>${fmtHours(report.mine.seconds)} · ${report.mine.sessions} sessions · top subject: ${esc(report.mine.top_subject || "—")}</span></div>
-    ${report.partner ? `<div class="list-row"><span>${esc(me.partner.name)}</span><span>${fmtHours(report.partner.seconds)} · ${report.partner.sessions} sessions · top subject: ${esc(report.partner.top_subject || "—")}</span></div>` : ""}
-    <div class="list-row"><span>Shared (Study Date) sessions</span><span>${report.shared_sessions}</span></div>
-    <div class="list-row"><span>New achievements this week</span><span>${report.new_achievements.length ? report.new_achievements.join(", ") : "none"}</span></div>
-    <div class="row" style="margin-top:10px">
-      <button id="exp-csv">⬇ Export sessions (CSV)</button>
-      <button class="secondary" id="exp-json">⬇ Export all my data (JSON)</button>
-      <button class="secondary" onclick="window.print()">🖨 Print / save report as PDF</button>
+  <div class="an-page">
+    <div class="an-head">
+      <div class="grow">
+        <h1>${icon("analytics", 30)} Analytics</h1>
+        <p>Track progress, find insights, and grow together. 💜</p>
+      </div>
+      <svg class="an-head-deco" viewBox="0 0 120 64" aria-hidden="true">
+        <g fill="#A78BFA" opacity=".5"><rect x="58" y="38" width="9" height="22" rx="3"/><rect x="72" y="30" width="9" height="30" rx="3"/><rect x="86" y="20" width="9" height="40" rx="3" fill="#C084FC"/><rect x="100" y="10" width="9" height="50" rx="3" fill="#F0A6CA"/></g>
+        <path d="M52 40 L78 26 L92 30 L112 8" stroke="#F0A6CA" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+        <path d="M104 6 h10 v10" stroke="#F0A6CA" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+      </svg>
+      <div class="an-seg" role="group" aria-label="Period">
+        <button data-days="7" class="${anState.days === 7 ? "on" : ""}">Last 7 days</button>
+        <button data-days="28" class="${anState.days === 28 ? "on" : ""}">Last 28 days</button>
+      </div>
     </div>
-    <p class="small muted">PDF export: use Print → Save as PDF — the report above is the printable version. All numbers here are computed from your stored sessions.</p>
+    <section class="an-tiles">
+      <button class="an-tile t-violet">
+        <span class="an-tile-ic">${icon("tracker", 19)}</span>
+        <b id="an-tv-time">${hoursFmt(hours)}</b><span>Total Study Time</span>
+        <span class="an-tile-sub">${delta === null ? `${sessions.length} sessions all time` : `<i class="${delta >= 0 ? "up" : "down"}">${delta >= 0 ? "↑" : "↓"} ${Math.abs(delta)}%</i> vs previous ${anState.days} days`}</span>
+        ${anSpark(last7(P.mySecs).map(v => v / 3600), "#C4B5FD")}
+      </button>
+      <button class="an-tile t-pink">
+        <span class="an-tile-ic">${icon("flame", 19)}</span>
+        <b id="an-tv-streak">${a.mine.streak_days} days</b><span>Current Streak</span>
+        <span class="an-tile-sub">Active ${P.days.filter(d => (P.mySecs[anDayKey(d)] || 0) > 0).length} of last ${anState.days} days</span>
+        ${anSpark(last7(P.mySecs).map(v => v / 3600), "#FDA4AF")}
+      </button>
+      <button class="an-tile t-teal">
+        <span class="an-tile-ic">${icon("checkcircle", 19)}</span>
+        <b id="an-tv-task">${taskPct}%</b><span>Task Completion</span>
+        <span class="an-tile-sub">${doneTasks} of ${tasks.length} tasks done</span>
+        ${anSpark(last7(P.due), "#5EEAD4")}
+      </button>
+      <button class="an-tile t-amber">
+        <span class="an-tile-ic">${icon("trophy", 19)}</span>
+        <b id="an-tv-level">${plant.connected ? "Level " + level : "—"}</b><span>Study Partner Rank</span>
+        <span class="an-tile-sub">${plant.connected ? `${esc(plant.stage)} plant · ${plant.energy} energy ${level >= 7 ? "👑" : "🌱"}` : "Connect a partner to grow"}</span>
+        ${anSpark(last7(P.myCount), "#FCD34D")}
+      </button>
+    </section>
+    <section class="card an-chart-card">
+      <div class="row" style="flex-wrap:wrap;gap:10px">
+        <h3 style="margin:0" class="grow">📊 Study Progress Overview</h3>
+        <div class="an-tabs">
+          <button class="an-tab ${anState.tab === "time" ? "on" : ""}" data-tab="time">Study Time</button>
+          <button class="an-tab ${anState.tab === "sessions" ? "on" : ""}" data-tab="sessions">Sessions</button>
+          <button class="an-tab ${anState.tab === "tasks" ? "on" : ""}" data-tab="tasks">Tasks</button>
+        </div>
+      </div>
+      <p class="small muted" id="an-chart-sub" style="margin:6px 0 0"></p>
+      <div class="an-chart-wrap" id="an-chart-wrap"></div>
+      <div class="an-insights">
+        <span>⏰ Most productive hour: <b>${a.mine.most_productive_hour === null ? "—" : a.mine.most_productive_hour + ":00"}</b></span>
+        <span>🎯 Avg session: <b>${fmtHMS(a.mine.average_session_seconds)}</b></span>
+        <span>🍅 Pomodoros: <b>${a.mine.pomodoro_count}</b></span>
+        ${a.focus_compatibility ? `<span>🤝 ${esc(a.focus_compatibility.message)}</span>` : ""}
+      </div>
+    </section>
+    <div class="an-grid2">
+      <section class="card an-subjects">
+        <div class="row"><h3 style="margin:0" class="grow">📚 Subject Performance</h3><span class="badge">Last ${anState.days} days</span></div>
+        <div class="an-subj-main">
+          <div class="an-donut">
+            <svg viewBox="0 0 84 84">
+              <circle cx="42" cy="42" r="34" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="9"/>
+              ${donutSegs}
+            </svg>
+            <div class="an-donut-c"><b>${hoursFmt(hours)}</b><span>Total</span></div>
+          </div>
+          <div class="an-legend">
+            ${topSubj.map(([k, v], i) => `<div class="an-leg"><i style="background:${AN_SUBJ_COLORS[i % AN_SUBJ_COLORS.length]}"></i><span class="grow">${esc(k)}</span><b>${P.myTotal ? Math.round(100 * v / P.myTotal) : 0}%</b></div>`).join("") || `<p class="muted small">No sessions in this period yet.</p>`}
+          </div>
+        </div>
+      </section>
+      <section class="card an-partner">
+        <h3 style="margin-top:0">👥 Study Partner Stats</h3>
+        ${a.partner ? `
+        <div class="an-rings">
+          <div class="an-ring-box">${ring(P.myConsistency, "#A78BFA")}<b>${P.myConsistency}%</b><span>Your Progress</span></div>
+          <div class="an-ring-box">${ring(P.paConsistency, "#F472B6")}<b>${P.paConsistency}%</b><span>${esc(me.partner.name)}'s Progress</span></div>
+          <div class="an-together">
+            <span class="an-together-heart">${icon("studydate", 16)}</span>
+            <span class="small muted">Together</span>
+            <b>${hoursFmt((P.myTotal + P.paTotal) / 3600)}</b>
+            <span class="small muted">This period</span>
+            ${anSpark(P.days.map(d => ((P.mySecs[anDayKey(d)] || 0) + (P.paSecs[anDayKey(d)] || 0)) / 3600), "#F0A6CA")}
+          </div>
+        </div>
+        <p class="small muted" style="margin:10px 0 0">Progress = share of days with study time in the period — consistency, not a contest.</p>` : `<p class="muted">Connect with your partner to see how you grow together.</p>`}
+      </section>
+    </div>
+    <div class="an-grid2">
+      <section class="card an-activity-card">
+        <div class="row"><h3 style="margin:0" class="grow">⚡ Recent Activity</h3><button class="linklike" id="an-viewall">${anState.showAll ? "Show less" : "View All →"}</button></div>
+        <div id="an-activity" style="margin-top:8px"></div>
+      </section>
+      <section class="an-journey">
+        <div class="an-journey-text">
+          <h3>Stronger together 💜</h3>
+          <p>${a.combined ? `You've studied for <b>${hoursFmt(a.combined.total_seconds / 3600)}</b> together, across ${a.combined.session_count} sessions.` : `You've studied <b>${hoursFmt(a.mine.total_seconds / 3600)}</b> so far — connect a partner to grow together.`}</p>
+          <button class="sd-cta" id="an-journey-btn">View Journey →</button>
+        </div>
+        <svg class="an-journey-scene" viewBox="0 0 200 120" aria-hidden="true">
+          <g fill="#fff"><circle cx="24" cy="16" r="1.3"/><circle cx="70" cy="8" r="1"/><circle cx="150" cy="14" r="1.2"/><circle cx="182" cy="30" r="1"/><circle cx="110" cy="22" r=".9"/></g>
+          <circle cx="168" cy="20" r="7" fill="#FDE68A" opacity=".9"/>
+          <path d="M0 96 Q60 84 120 92 T200 90 V120 H0 Z" fill="#0D0620"/>
+          <g fill="#0A0518">
+            <circle cx="86" cy="76" r="7"/><path d="M72 98 q2 -16 14 -16 q12 0 14 16 z"/>
+            <circle cx="112" cy="76" r="7"/><path d="M98 98 q2 -16 14 -16 q12 0 14 16 z"/>
+          </g>
+          <path transform="translate(93,52) scale(.85)" fill="#F472B6" d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
+        </svg>
+      </section>
+    </div>
+    <section class="card an-weekly">
+      <h3 style="margin-top:0">Weekly couple report — week of ${esc(report.week_start)}</h3>
+      <div class="list-row"><span>Combined study</span><b>${fmtHours(report.combined_seconds)}</b></div>
+      <div class="list-row"><span>You</span><span>${fmtHours(report.mine.seconds)} · ${report.mine.sessions} sessions · top subject: ${esc(report.mine.top_subject || "—")}</span></div>
+      ${report.partner ? `<div class="list-row"><span>${esc(me.partner.name)}</span><span>${fmtHours(report.partner.seconds)} · ${report.partner.sessions} sessions · top subject: ${esc(report.partner.top_subject || "—")}</span></div>` : ""}
+      <div class="list-row"><span>Shared (Study Date) sessions</span><span>${report.shared_sessions}</span></div>
+      <div class="list-row"><span>New achievements this week</span><span>${report.new_achievements.length ? report.new_achievements.join(", ") : "none"}</span></div>
+      <div class="row" style="margin-top:10px">
+        <button id="exp-csv">⬇ Export sessions (CSV)</button>
+        <button class="secondary" id="exp-json">⬇ Export all my data (JSON)</button>
+        <button class="secondary" onclick="window.print()">🖨 Print / save report as PDF</button>
+      </div>
+      <p class="small muted">All numbers on this page are computed from your stored sessions, tasks and plant — nothing is estimated.</p>
+    </section>
   </div>`);
+  paintAnChart();
+  paintAnActivity();
+  anCountUp($("#an-tv-time"), hours, hoursFmt);
+  anCountUp($("#an-tv-task"), taskPct, (v) => Math.round(v) + "%");
+  document.querySelectorAll(".an-seg button").forEach(b => b.onclick = () => { anState.days = Number(b.dataset.days); render(); });
+  document.querySelectorAll(".an-tab").forEach(t => t.onclick = () => { anState.tab = t.dataset.tab; paintAnChart(); });
+  const va = $("#an-viewall");
+  if (va) va.onclick = () => { anState.showAll = !anState.showAll; va.textContent = anState.showAll ? "Show less" : "View All →"; paintAnActivity(); };
+  const jb = $("#an-journey-btn");
+  if (jb) jb.onclick = () => { const n = document.querySelector('.navitem[data-nav="journey"]'); if (n) n.click(); };
   $("#exp-csv").onclick = async () => {
     const res = await apiRaw("/api/export/sessions.csv");
     downloadBlob(await res.blob(), "duora-sessions.csv");
@@ -3239,6 +3527,7 @@ async function vAnalytics() {
     downloadBlob(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), "duora-my-data.json");
   };
 }
+
 
 async function vAI() {
   shell(`<h1>AI Study Assistant</h1><div class="card">Loading…</div>`);
