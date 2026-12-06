@@ -341,6 +341,8 @@ const ICON_PATHS = {
   dashboard: `<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>`,
   tracker: `<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/>`,
   calendar: `<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>`,
+  bulb: `<path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4.9 12c.8.7 1.4 1.6 1.7 2.6l.2 1.4h6l.2-1.4c.3-1 .9-1.9 1.7-2.6A7 7 0 0 0 12 2z"/>`,
+  doc: `<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 13h6M9 17h6"/>`,
   studydate: `<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>`,
   vault: `<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>`,
   sharedvault: `<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>`,
@@ -3529,57 +3531,255 @@ async function vAnalytics() {
 }
 
 
+/* ------------------------------------------------------------ AI Assistant
+   Redesigned after the owner's neon mockup: a robot-buddy hero, quick
+   action chips, a real chat (the existing document-grounded /api/ai/ask
+   with citations — answers still come only from the user's documents),
+   honest Study Insights computed from /api/analytics (no invented
+   "AI confidence"), the AI library as Recent Topics, and the existing
+   quiz / flashcard / planner generators kept working below. Copy and
+   Save to Vault on answers are real (clipboard + the vault upload API). */
+let aiAnswers = [];
+const AI_BOT = `<svg class="ai-bot" viewBox="0 0 210 176" fill="none" aria-hidden="true">
+  <defs>
+    <linearGradient id="aiHead" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F1ECFF"/><stop offset="1" stop-color="#B79CFF"/>
+    </linearGradient>
+    <linearGradient id="aiBody" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8B5CF6"/><stop offset="1" stop-color="#6D28D9"/>
+    </linearGradient>
+    <radialGradient id="aiGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#F0A6CA" stop-opacity=".5"/><stop offset="100%" stop-color="#F0A6CA" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g fill="#fff">
+    <circle class="ai-star" cx="18" cy="26" r="1.6"/><circle class="ai-star" style="animation-delay:.8s" cx="52" cy="10" r="1.2"/>
+    <circle class="ai-star" style="animation-delay:1.5s" cx="168" cy="18" r="1.4"/><circle class="ai-star" style="animation-delay:.4s" cx="192" cy="52" r="1.1"/>
+    <circle class="ai-star" style="animation-delay:2s" cx="140" cy="6" r="1"/>
+  </g>
+  <g class="ai-float">
+    <rect x="8" y="52" width="26" height="32" rx="6" fill="#2A1B4A" stroke="#7C6BB0"/>
+    <path d="M14 64h14M14 71h14M14 78h9" stroke="#A78BFA" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <g class="ai-float" style="animation-delay:1.2s">
+    <rect x="176" y="66" width="26" height="32" rx="6" fill="#2A1B4A" stroke="#7C6BB0"/>
+    <path d="M182 78h14M182 85h14M182 92h9" stroke="#F0A6CA" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <ellipse cx="105" cy="150" rx="62" ry="16" fill="url(#aiGlow)"/>
+  <path d="M105 16 v10" stroke="#A78BFA" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="105" cy="12" r="5" fill="#F0A6CA"/>
+  <path d="M58 52 a47 40 0 0 1 94 0" stroke="#7C3AED" stroke-width="7" fill="none" stroke-linecap="round"/>
+  <rect x="52" y="46" width="17" height="30" rx="8" fill="url(#aiBody)"/>
+  <rect x="141" y="46" width="17" height="30" rx="8" fill="url(#aiBody)"/>
+  <rect x="60" y="26" width="90" height="72" rx="26" fill="url(#aiHead)"/>
+  <rect x="70" y="36" width="70" height="52" rx="19" fill="#221344"/>
+  <g class="ai-eyes" stroke="#7DD3FC" stroke-width="3.4" stroke-linecap="round" fill="none">
+    <path d="M84 58 q6 -7 12 0"/>
+    <path d="M114 58 q6 -7 12 0"/>
+  </g>
+  <path d="M97 72 q8 7 16 0" stroke="#7DD3FC" stroke-width="3.2" stroke-linecap="round" fill="none"/>
+  <circle cx="79" cy="70" r="4.6" fill="#F0A6CA" opacity=".75"/>
+  <circle cx="131" cy="70" r="4.6" fill="#F0A6CA" opacity=".75"/>
+  <path d="M78 98 h54 l6 34 a8 8 0 0 1 -8 9 h-50 a8 8 0 0 1 -8 -9 z" fill="url(#aiBody)"/>
+  <path d="M74 108 q-14 6 -12 22" stroke="#8B5CF6" stroke-width="8" fill="none" stroke-linecap="round"/>
+  <path d="M136 108 q14 6 12 22" stroke="#8B5CF6" stroke-width="8" fill="none" stroke-linecap="round"/>
+  <g>
+    <path d="M64 128 q20 -10 41 0 v26 q-21 -10 -41 0 z" fill="#EDE9FE"/>
+    <path d="M146 128 q-20 -10 -41 0 v26 q21 -10 41 0 z" fill="#DDD0FD"/>
+    <path d="M105 128 v26" stroke="#B79CFF" stroke-width="2.4"/>
+    <text x="105" y="146" text-anchor="middle" font-size="14" fill="#7C3AED" font-weight="800">∞</text>
+  </g>
+  <ellipse cx="30" cy="164" rx="34" ry="9" fill="#1B1035" opacity=".65"/>
+  <ellipse cx="182" cy="166" rx="30" ry="8" fill="#1B1035" opacity=".65"/>
+  <ellipse cx="105" cy="170" rx="70" ry="7" fill="#1B1035" opacity=".55"/>
+</svg>`;
+
 async function vAI() {
   shell(`<h1>AI Study Assistant</h1><div class="card">Loading…</div>`);
-  const [lib, integrations] = await Promise.all([api("/api/ai/library"), api("/api/integrations")]);
+  const [lib, integrations, a, plant] = await Promise.all([
+    api("/api/ai/library"), api("/api/integrations"), api("/api/analytics"), api("/api/plant"),
+  ]);
+  const groq = integrations.groq || {};
+  const subjSorted = Object.entries(a.mine.by_subject || {}).sort((x, y) => y[1] - x[1]);
+  const topSubj = subjSorted.length ? subjSorted[0][0] : null;
+  const leastSubj = subjSorted.length > 1 ? subjSorted[subjSorted.length - 1][0] : null;
+  const last7 = (a.mine.daily_last_28 || []).slice(-7);
+  const active7 = last7.filter(d => d.seconds > 0).length;
+  const consistency = Math.round(100 * active7 / 7);
+  const todaySecs = last7.length ? last7[last7.length - 1].seconds : 0;
+  const RC = 188.5;
+  const firstName = esc((me.user.name || "").split(" ")[0] || "friend");
   shell(`
-  <h1>AI Study Assistant</h1>
-  <div class="card">
-    <p class="small muted" style="margin-top:0">Answers come <b>only</b> from documents you can access — your vault, files shared with you, and the shared vault — with citations. If nothing relevant is found, the assistant says so instead of guessing.
-    ${integrations.groq.configured ? `Groq is connected (model: ${esc(integrations.groq.model)}).` : `<span style="color:var(--warning)">AI generation is pending: GROQ_API_KEY is not set on the server. Retrieval and citations still work.</span>`}
-    Retrieval here is lexical (keyword overlap), clearly labelled — not semantic embeddings.</p>
-    <label>Ask about your documents</label>
-    <div class="row"><input id="ai-q" placeholder="e.g. How does a binary search tree stay balanced?" class="grow">
-    <button id="ai-ask">Ask</button></div>
-    <div id="ai-answer" style="margin-top:12px"></div>
-  </div>
-  <div class="grid">
-    <div class="card"><h3 style="margin-top:0">Generate a quiz</h3>
-      <input id="ai-quiz-topic" placeholder="Topic covered by your documents">
-      <div style="height:8px"></div><button id="ai-quiz">Generate quiz</button>
-      <div id="ai-quiz-out" class="small" style="margin-top:10px"></div></div>
-    <div class="card"><h3 style="margin-top:0">Generate flashcards</h3>
-      <input id="ai-fc-topic" placeholder="Topic covered by your documents">
-      <div style="height:8px"></div><button id="ai-fc">Generate flashcards</button>
-      <div id="ai-fc-out" class="small" style="margin-top:10px"></div></div>
-  </div>
-  <div class="card"><h3 style="margin-top:0">AI study planner</h3>
-    <div class="row"><input id="p-name" placeholder="Exam name" class="grow">
-      <input id="p-date" type="date" style="width:170px">
-      <input id="p-hours" type="number" value="2" style="width:110px" title="Hours per day"></div>
-    <label>Syllabus topics (comma separated)</label>
-    <input id="p-syllabus" placeholder="Arrays, Trees, Graphs, Dynamic Programming">
-    <div style="height:8px"></div><button id="p-gen">Generate plan</button>
-    <div id="p-out" style="margin-top:10px"></div>
-    <p class="small muted">The plan is a suggestion you can edit freely — it never overwrites your existing tasks or schedule.</p></div>
-  <div class="card"><h3 style="margin-top:0">Your AI library</h3>
-    ${lib.flashcard_decks.map(d => `<div class="list-row"><span>🃏 <b>${esc(d.title)}</b> · ${d.cards.length} cards</span><button class="secondary" data-deck="${d.id}">Practice</button></div>`).join("")}
-    ${lib.quizzes.map(q => `<div class="list-row"><span>❓ <b>${esc(q.title)}</b> · ${q.questions.length} questions</span></div>`).join("")}
-    ${(!lib.flashcard_decks.length && !lib.quizzes.length) ? `<p class="muted small">Nothing generated yet.</p>` : ""}
+  <div class="ai-page">
+    <div class="ai-titlebar"><h1>AI Study Assistant</h1><p>Your personal study buddy! 💜</p></div>
+    <section class="ai-hero">
+      <div class="ai-botwrap">${AI_BOT}</div>
+      <div class="ai-hero-text">
+        <h1>Hello, Study Buddy! ✨</h1>
+        <p>Your personal AI study assistant is here to help you learn, plan and achieve more — together!</p>
+      </div>
+      <div class="ai-script">Dream Big,<br>Study Together <span>♡</span></div>
+    </section>
+    <section class="ai-actions">
+      <button class="ai-action" data-act="explain"><span class="ai-action-ic a1">${icon("bulb", 18)}</span><span><b>Explain Concept</b><span>Get simple explanations</span></span></button>
+      <button class="ai-action" data-act="plan"><span class="ai-action-ic a2">${icon("calendar", 18)}</span><span><b>Create Study Plan</b><span>Personalized plan</span></span></button>
+      <button class="ai-action" data-act="doubt"><span class="ai-action-ic a3">${icon("code", 18)}</span><span><b>Solve Doubt</b><span>Step-by-step help</span></span></button>
+      <button class="ai-action" data-act="summarize"><span class="ai-action-ic a4">${icon("doc", 18)}</span><span><b>Summarize PDF</b><span>In simple points</span></span></button>
+      <button class="ai-action" data-act="tips"><span class="ai-action-ic a5">${icon("flame", 18)}</span><span><b>Get Study Tips</b><span>Boost productivity</span></span></button>
+    </section>
+    <div class="ai-grid">
+      <section class="card ai-chat-card">
+        <div class="ai-chat" id="ai-chat">
+          <div class="ai-msg bot"><div class="ai-bubble bot">
+            <b>Hey ${firstName}! 👋</b><br>What would you like to do today?
+            <div class="ai-sugs">
+              ${topSubj ? `<button class="ai-sug" data-ask="Explain the key concepts of ${esc(topSubj)} from my documents">Explain ${esc(topSubj)} concepts</button>` : ""}
+              <button class="ai-sug" data-scroll="#ai-planner-card">Create a revision plan</button>
+              <button class="ai-sug" data-ask="Summarize the most important points from my documents">Summarize this PDF</button>
+              ${topSubj ? `<button class="ai-sug" data-quiz="${esc(topSubj)}">Give me practice questions</button>` : ""}
+            </div>
+          </div></div>
+        </div>
+        <div class="ai-inputbar">
+          <input id="ai-q" placeholder="Ask me anything about your studies…" autocomplete="off">
+          <button id="ai-send" class="ai-send" aria-label="Send">➤</button>
+        </div>
+        <p class="ai-note">Answers come <b>only</b> from documents you can access — your vault, files shared with you, and the shared vault — with citations. If nothing relevant is found, I'll say so instead of guessing. Retrieval is lexical (keyword overlap), not semantic embeddings.</p>
+      </section>
+      <aside class="ai-rail">
+        <section class="card ai-insights" id="ai-insights-card">
+          <div class="row"><h3 style="margin:0" class="grow">📊 Study Insights</h3><button class="linklike" id="ai-view-analytics">View all →</button></div>
+          <div class="ai-ins-main">
+            <div class="ai-ring">
+              <svg viewBox="0 0 76 76">
+                <circle cx="38" cy="38" r="30" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="8"/>
+                <circle cx="38" cy="38" r="30" fill="none" stroke="url(#aiRingGrad)" stroke-width="8" stroke-linecap="round" stroke-dasharray="${RC}" stroke-dashoffset="${(RC * (1 - consistency / 100)).toFixed(1)}" transform="rotate(-90 38 38)"/>
+                <defs><linearGradient id="aiRingGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#A78BFA"/><stop offset="1" stop-color="#38BDF8"/></linearGradient></defs>
+              </svg>
+              <div class="ai-ring-c"><b>${consistency}%</b><span>7-day consistency</span></div>
+            </div>
+            <div class="ai-ins-rows">
+              ${a.mine.streak_days >= 2 ? `<div class="ai-ins-row"><span class="ai-ins-ic ok">✓</span><div><b>You're on track! 🎉</b><span>${a.mine.streak_days}-day study streak</span></div></div>` : ""}
+              ${leastSubj && leastSubj !== topSubj ? `<div class="ai-ins-row"><span class="ai-ins-ic ok">✓</span><div><b>Focus more on ${esc(leastSubj)}</b><span>Your least-studied subject</span></div></div>` : ""}
+              ${todaySecs > 3 * 3600 ? `<div class="ai-ins-row"><span class="ai-ins-ic ok">✓</span><div><b>Take a break soon</b><span>${fmtHours(todaySecs)} studied today</span></div></div>` : ""}
+              <div class="ai-ins-row"><span class="ai-ins-ic info">?</span><div><b>Ask a Doubt</b><span>Answers cite your own documents</span></div></div>
+            </div>
+          </div>
+          <p class="small muted" style="margin:10px 0 0">${groq.configured ? `⚡ Groq connected · ${esc(groq.model || "")}` : `<span style="color:var(--warning)">AI generation is pending: GROQ_API_KEY is not set on the server. Retrieval and citations still work.</span>`}</p>
+        </section>
+        <section class="card ai-topics">
+          <h3 style="margin-top:0">🕘 Recent Topics</h3>
+          ${lib.flashcard_decks.map(d => `<div class="ai-topic"><span class="ai-topic-ic v">🃏</span><div class="grow"><b>${esc(d.title)}</b><span>${d.cards.length} flashcards</span></div><button class="secondary" data-deck="${d.id}">Practice</button></div>`).join("")}
+          ${lib.quizzes.map(q => `<div class="ai-topic"><span class="ai-topic-ic p">❓</span><div class="grow"><b>${esc(q.title)}</b><span>${q.questions.length} questions</span></div><button class="secondary" data-quiztopic="${esc(q.title)}">Retry</button></div>`).join("")}
+          ${(!lib.flashcard_decks.length && !lib.quizzes.length) ? `<p class="muted small">Nothing generated yet — your decks and quizzes will live here.</p>` : ""}
+        </section>
+        <section class="ai-grow">
+          <div class="grow"><b>Together, you grow stronger. 💜</b>
+          <div class="small" style="opacity:.85">${plant.connected ? `Your couple plant is a ${esc(plant.stage)} · ${plant.energy} energy 🌱` : "Connect a partner and grow together."}</div></div>
+          <span class="ai-grow-ic">${icon("journey", 22)}</span>
+        </section>
+      </aside>
+    </div>
+    <div class="ai-grid2">
+      <section class="card" id="ai-quiz-card"><h3 style="margin-top:0">❓ Generate a quiz</h3>
+        <input id="ai-quiz-topic" placeholder="Topic covered by your documents">
+        <div style="height:8px"></div><button id="ai-quiz">Generate quiz</button>
+        <div id="ai-quiz-out" class="small" style="margin-top:10px"></div></section>
+      <section class="card" id="ai-fc-card"><h3 style="margin-top:0">🃏 Generate flashcards</h3>
+        <input id="ai-fc-topic" placeholder="Topic covered by your documents">
+        <div style="height:8px"></div><button id="ai-fc">Generate flashcards</button>
+        <div id="ai-fc-out" class="small" style="margin-top:10px"></div></section>
+    </div>
+    <section class="card" id="ai-planner-card"><h3 style="margin-top:0">🗓️ AI study planner</h3>
+      <div class="row"><input id="p-name" placeholder="Exam name" class="grow">
+        <input id="p-date" type="date" style="width:170px">
+        <input id="p-hours" type="number" value="2" style="width:110px" title="Hours per day"></div>
+      <label>Syllabus topics (comma separated)</label>
+      <input id="p-syllabus" placeholder="Arrays, Trees, Graphs, Dynamic Programming">
+      <div style="height:8px"></div><button id="p-gen">Generate plan</button>
+      <div id="p-out" style="margin-top:10px"></div>
+      <p class="small muted">The plan is a suggestion you can edit freely — it never overwrites your existing tasks or schedule.</p></section>
     <div id="deck-practice"></div>
   </div>`);
   const showCitations = (cites) => (cites && cites.length)
     ? `<div style="margin-top:8px">${cites.map(c => `<div class="small muted">📎 ${esc(c.file_name)} (chunk ${c.chunk_index}): “${esc(c.excerpt)}…”</div>`).join("")}</div>` : "";
-  $("#ai-ask").onclick = async () => {
-    const out = $("#ai-answer");
-    out.innerHTML = "Thinking…";
-    try {
-      const r = await api("/api/ai/ask", { method: "POST", body: JSON.stringify({ question: $("#ai-q").value }) });
-      if (r.status === "answered") out.innerHTML = `<div>${esc(r.answer)}</div>${showCitations(r.citations)}`;
-      else if (r.status === "generation_pending") out.innerHTML = `<span style="color:var(--warning)">${esc(r.message)}</span>${showCitations(r.citations)}`;
-      else out.innerHTML = `<span>${esc(r.answer || r.message || "")}</span>${showCitations(r.citations)}`;
-    } catch (e) { out.textContent = e.message; }
+  const chat = $("#ai-chat");
+  const addMsg = (cls, html) => {
+    const d = document.createElement("div");
+    d.className = "ai-msg " + cls;
+    d.innerHTML = html;
+    chat.appendChild(d);
+    chat.scrollTop = chat.scrollHeight;
+    return d;
   };
+  const wireActs = (root) => {
+    root.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => {
+      try { await navigator.clipboard.writeText(aiAnswers[Number(b.dataset.copy)] || ""); toast("Copied ✔"); }
+      catch (_) { toast("Copy isn't available in this browser"); }
+    });
+    root.querySelectorAll("[data-save]").forEach(b => b.onclick = async () => {
+      const text = aiAnswers[Number(b.dataset.save)] || "";
+      if (!text) return;
+      try {
+        const fd = new FormData();
+        fd.append("file", new Blob([text], { type: "text/plain" }), "AI answer.txt");
+        fd.append("scope", "private");
+        fd.append("tags", "ai-answer");
+        const res = await apiRaw("/api/vault/upload", { method: "POST", body: fd });
+        const data = await res.json();
+        toast(data.text_extracted ? "Saved to your vault & indexed ✔" : "Saved to your vault ✔");
+      } catch (e) { toast(e.message); }
+    });
+  };
+  const ask = async (preset) => {
+    const inp = $("#ai-q");
+    const q = (preset !== undefined ? preset : inp.value).trim();
+    if (!q) return;
+    inp.value = "";
+    addMsg("user", `<div class="ai-bubble user">${esc(q)}</div>`);
+    const think = addMsg("bot", `<div class="ai-bubble bot"><span class="ai-typing"><i></i><i></i><i></i></span></div>`);
+    try {
+      const r = await api("/api/ai/ask", { method: "POST", body: JSON.stringify({ question: q }) });
+      let body;
+      if (r.status === "answered") body = esc(r.answer);
+      else if (r.status === "generation_pending") body = `<span style="color:var(--warning)">${esc(r.message)}</span>`;
+      else body = esc(r.answer || r.message || "");
+      const idx = aiAnswers.length;
+      aiAnswers.push(r.answer || r.message || "");
+      think.innerHTML = `<div class="ai-bubble bot"><div>${body}</div>${showCitations(r.citations)}
+        <div class="ai-acts">
+          <button class="ai-act" data-copy="${idx}">📋 Copy</button>
+          <button class="ai-act" data-save="${idx}">💾 Save to Vault</button>
+        </div></div>`;
+      wireActs(think);
+    } catch (e) {
+      think.innerHTML = `<div class="ai-bubble bot">${esc(e.message)}</div>`;
+    }
+    chat.scrollTop = chat.scrollHeight;
+  };
+  $("#ai-send").onclick = () => ask();
+  $("#ai-q").addEventListener("keydown", (e) => { if (e.key === "Enter") ask(); });
+  const pulseTo = (sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.classList.remove("ai-pulse"); void el.offsetWidth; el.classList.add("ai-pulse");
+  };
+  document.querySelectorAll(".ai-sug").forEach(b => {
+    if (b.dataset.ask) b.onclick = () => ask(b.dataset.ask);
+    else if (b.dataset.scroll) b.onclick = () => pulseTo(b.dataset.scroll);
+    else if (b.dataset.quiz) b.onclick = () => { $("#ai-quiz-topic").value = b.dataset.quiz; pulseTo("#ai-quiz-card"); };
+  });
+  document.querySelectorAll(".ai-action").forEach(b => b.onclick = () => {
+    const act = b.dataset.act, inp = $("#ai-q");
+    if (act === "explain") { inp.value = "Explain simply: "; inp.focus(); }
+    else if (act === "doubt") { inp.focus(); }
+    else if (act === "plan") pulseTo("#ai-planner-card");
+    else if (act === "summarize") ask("Summarize the most important points from my documents, in simple bullet points");
+    else if (act === "tips") pulseTo("#ai-insights-card");
+  });
+  const va = $("#ai-view-analytics");
+  if (va) va.onclick = () => { const n = document.querySelector('.navitem[data-nav="analytics"]'); if (n) n.click(); };
   $("#ai-quiz").onclick = async () => {
     const out = $("#ai-quiz-out"); out.textContent = "Generating…";
     try {
@@ -3623,7 +3823,11 @@ async function vAI() {
       $("#fc-prev").onclick = () => { i = (i - 1 + deck.cards.length) % deck.cards.length; flipped = false; draw(); };
       $("#fc-next").onclick = () => { i = (i + 1) % deck.cards.length; flipped = false; draw(); };
     };
-    if (deck && deck.cards.length) draw();
+    if (deck && deck.cards.length) { draw(); box.scrollIntoView({ behavior: "smooth", block: "center" }); }
+  });
+  document.querySelectorAll("[data-quiztopic]").forEach(b => b.onclick = () => {
+    $("#ai-quiz-topic").value = b.dataset.quiztopic;
+    pulseTo("#ai-quiz-card");
   });
 }
 
