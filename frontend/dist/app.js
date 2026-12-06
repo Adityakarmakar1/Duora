@@ -2143,29 +2143,47 @@ function sdRoomWhen(r) { return r.scheduled_at ? new Date(r.scheduled_at) : new 
 function sdFmtTime(d) { return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); }
 function sdInitial(name) { return esc((name || "?").trim().charAt(0).toUpperCase() || "?"); }
 
-const SD_SCENE = `<svg class="sd-scene" viewBox="0 0 300 190" fill="none" aria-hidden="true">
+const SD_SCENE = `<svg class="sd-scene" viewBox="0 0 360 200" fill="none" aria-hidden="true" preserveAspectRatio="xMaxYMax meet">
   <defs>
     <radialGradient id="sdGlow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#F0A6CA" stop-opacity=".5"/><stop offset="100%" stop-color="#F0A6CA" stop-opacity="0"/>
+      <stop offset="0%" stop-color="#FF8AC2" stop-opacity=".55"/><stop offset="100%" stop-color="#FF8AC2" stop-opacity="0"/>
     </radialGradient>
     <linearGradient id="sdWin" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#2A1B4A"/><stop offset="1" stop-color="#4C1D95"/>
+      <stop offset="0" stop-color="#1D0B40"/><stop offset="1" stop-color="#4C1D95"/>
+    </linearGradient>
+    <linearGradient id="sdDesk" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#170A30" stop-opacity=".92"/><stop offset="1" stop-color="#0D0620"/>
     </linearGradient>
   </defs>
-  <rect x="200" y="12" width="86" height="116" rx="10" fill="url(#sdWin)" stroke="rgba(255,255,255,.25)"/>
-  <circle cx="222" cy="34" r="1.8" fill="#fff" opacity=".9"/><circle cx="246" cy="24" r="1.3" fill="#fff" opacity=".7"/>
-  <circle cx="266" cy="52" r="1.6" fill="#fff" opacity=".8"/><circle cx="232" cy="66" r="1.2" fill="#fff" opacity=".6"/>
-  <circle cx="258" cy="88" r="1.4" fill="#fff" opacity=".7"/><circle cx="216" cy="98" r="1.2" fill="#fff" opacity=".6"/>
-  <circle cx="262" cy="36" r="8" fill="#FDE68A" opacity=".92"/>
-  <circle cx="259" cy="33" r="7" fill="url(#sdWin)" opacity=".55"/>
-  <path d="M52 128 q-4 -26 12 -38 q2 20 -6 30 q10 -16 24 -18 q-4 16 -14 24 q14 -8 24 -4 q-8 12 -22 14 l-4 10 z" fill="#34D399" opacity=".9"/>
-  <path d="M44 130 h44 l-5 22 a6 6 0 0 1 -6 5 h-22 a6 6 0 0 1 -6 -5 z" fill="#7C3AED"/>
-  <rect x="196" y="140" width="52" height="9" rx="3" fill="#DB2777"/>
-  <rect x="200" y="150" width="46" height="9" rx="3" fill="#2563EB"/>
-  <rect x="197" y="160" width="50" height="9" rx="3" fill="#7C3AED"/>
-  <circle cx="140" cy="86" r="46" fill="url(#sdGlow)"/>
-  <path class="sd-heart" transform="translate(110,54) scale(2.55)" fill="#F472B6" stroke="#FBCFE8" stroke-width=".7" d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
-  <rect x="24" y="172" width="252" height="4" rx="2" fill="rgba(255,255,255,.14)"/>
+  <g fill="#fff">
+    <circle class="sd-star" cx="128" cy="26" r="1.5"/>
+    <circle class="sd-star" style="animation-delay:.7s" cx="176" cy="14" r="1.1"/>
+    <circle class="sd-star" style="animation-delay:1.3s" cx="222" cy="34" r="1.4"/>
+    <circle class="sd-star" style="animation-delay:.4s" cx="150" cy="58" r="1"/>
+    <circle class="sd-star" style="animation-delay:1.8s" cx="252" cy="12" r="1.2"/>
+    <circle class="sd-star" style="animation-delay:1.1s" cx="104" cy="48" r="1.1"/>
+    <circle class="sd-star" style="animation-delay:2.2s" cx="196" cy="66" r="1"/>
+    <circle class="sd-star" style="animation-delay:.9s" cx="238" cy="78" r="1.1"/>
+  </g>
+  <rect x="272" y="14" width="76" height="126" rx="9" fill="url(#sdWin)" stroke="rgba(255,255,255,.35)" stroke-width="1.4"/>
+  <path d="M310 14 v126 M272 77 h76" stroke="rgba(255,255,255,.28)" stroke-width="1.4"/>
+  <circle cx="330" cy="34" r="8.5" fill="#FDE68A"/>
+  <circle cx="326.5" cy="31" r="7.5" fill="#2A1454"/>
+  <g fill="#fff"><circle cx="288" cy="52" r="1.2"/><circle cx="296" cy="98" r="1"/><circle cx="336" cy="66" r="1.1"/><circle cx="284" cy="118" r="1"/></g>
+  <rect x="0" y="158" width="360" height="42" fill="url(#sdDesk)"/>
+  <g class="sd-plant">
+    <path d="M96 158 q-6 -34 14 -52 q4 26 -8 40 q12 -22 30 -26 q-4 20 -18 30 q16 -10 28 -6 q-10 14 -28 16 l-4 8 z" fill="#123B2A"/>
+    <path d="M96 158 q-6 -34 14 -52 q4 26 -8 40 q12 -22 30 -26 q-4 20 -18 30 q16 -10 28 -6 q-10 14 -28 16 l-4 8 z" fill="#1E5B40" opacity=".55" transform="translate(2,-2) scale(.96)"/>
+  </g>
+  <path d="M84 158 h52 l-6 24 a6 6 0 0 1 -6 5 h-28 a6 6 0 0 1 -6 -5 z" fill="#2A1650" stroke="rgba(255,255,255,.16)"/>
+  <rect x="176" y="140" width="58" height="10" rx="3.5" fill="#DB2777"/>
+  <rect x="180" y="150" width="52" height="10" rx="3.5" fill="#2563EB"/>
+  <ellipse cx="212" cy="146" rx="52" ry="14" fill="url(#sdGlow)"/>
+  <g class="sd-neon-heart">
+    <path transform="translate(181,64) scale(2.6)" fill="rgba(255,110,180,.13)" stroke="#FF8AC2" stroke-width="1.15" stroke-linejoin="round" d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
+  </g>
+  <rect x="196" y="128" width="34" height="7" rx="3" fill="#7C3AED"/>
+  <rect x="188" y="135" width="48" height="7" rx="3" fill="#9333EA"/>
 </svg>`;
 
 function openStudyDateModal(opts = {}) {
