@@ -363,6 +363,9 @@ const ICON_PATHS = {
   chevronL: `<path d="m15 18-6-6 6-6"/>`,
   plus: `<path d="M12 5v14M5 12h14"/>`,
   rotate: `<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>`,
+  video: `<path d="m22 8-6 4 6 4V8Z"/><rect x="2" y="6" width="14" height="12" rx="2"/>`,
+  code: `<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>`,
+  laptop: `<path d="M3 19h18"/><path d="M5 6a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v9H5z"/>`,
 };
 function icon(name, size = 20) {
   return `<svg class="luc" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name] || ""}</svg>`;
@@ -2116,50 +2119,305 @@ function wireFileRows() {
 /* ------------------------------------------------------- study date */
 
 let currentRoom = null;
+/* ------------------------------------------------------------ Study Date
+   Redesigned after the owner's neon mockup: romantic hero, partner
+   banner, quick-action tiles, a big Upcoming card with Join Room, a
+   real study-dates calendar, honest stats (computed from rooms +
+   sessions + plant APIs — nothing invented), popular themes that
+   prefill a real room, and session memories from real Study Date
+   sessions. Themes are a per-device accent stored locally; the room
+   itself (name, subject, schedule) is real server data. */
+const SD_THEMES = [
+  { key: "dsa", label: "DSA Practice", icon: "code", subject: "DSA", grad: "linear-gradient(135deg,#A78BFA,#7C3AED)", amb: "nebula" },
+  { key: "maths", label: "Maths Together", icon: "book", subject: "Maths", grad: "linear-gradient(135deg,#60A5FA,#2563EB)", amb: "library" },
+  { key: "project", label: "Project Work", icon: "laptop", subject: "Project", grad: "linear-gradient(135deg,#2DD4BF,#0D9488)", amb: "lofi" },
+  { key: "revision", label: "Revision Marathon", icon: "flame", subject: "Revision", grad: "linear-gradient(135deg,#FBBF24,#D97706)", amb: "fireplace" },
+  { key: "fun", label: "Fun Study", icon: "studydate", subject: "Fun Study", grad: "linear-gradient(135deg,#F0A6CA,#DB2777)", amb: "rain" },
+  { key: "nebula", label: "Nebula Night", icon: "ai", subject: "", grad: "linear-gradient(135deg,#C084FC,#6D28D9)", amb: "nebula" },
+];
+const sdThemeOf = (roomId) => { try { return SD_THEMES.find(t => t.key === localStorage.getItem("duora_theme_room_" + roomId)) || null; } catch (_) { return null; } };
+const sdSetTheme = (roomId, key) => { try { if (key) localStorage.setItem("duora_theme_room_" + roomId, key); } catch (_) {} };
+let sdState = { rooms: [], sessions: [], plant: null, cal: null, sel: null, showAll: false };
+function sdDayKey(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+function sdRoomWhen(r) { return r.scheduled_at ? new Date(r.scheduled_at) : new Date(r.created_at); }
+function sdFmtTime(d) { return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); }
+function sdInitial(name) { return esc((name || "?").trim().charAt(0).toUpperCase() || "?"); }
+
+const SD_SCENE = `<svg class="sd-scene" viewBox="0 0 300 190" fill="none" aria-hidden="true">
+  <defs>
+    <radialGradient id="sdGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#F0A6CA" stop-opacity=".5"/><stop offset="100%" stop-color="#F0A6CA" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sdWin" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2A1B4A"/><stop offset="1" stop-color="#4C1D95"/>
+    </linearGradient>
+  </defs>
+  <rect x="200" y="12" width="86" height="116" rx="10" fill="url(#sdWin)" stroke="rgba(255,255,255,.25)"/>
+  <circle cx="222" cy="34" r="1.8" fill="#fff" opacity=".9"/><circle cx="246" cy="24" r="1.3" fill="#fff" opacity=".7"/>
+  <circle cx="266" cy="52" r="1.6" fill="#fff" opacity=".8"/><circle cx="232" cy="66" r="1.2" fill="#fff" opacity=".6"/>
+  <circle cx="258" cy="88" r="1.4" fill="#fff" opacity=".7"/><circle cx="216" cy="98" r="1.2" fill="#fff" opacity=".6"/>
+  <circle cx="262" cy="36" r="8" fill="#FDE68A" opacity=".92"/>
+  <circle cx="259" cy="33" r="7" fill="url(#sdWin)" opacity=".55"/>
+  <path d="M52 128 q-4 -26 12 -38 q2 20 -6 30 q10 -16 24 -18 q-4 16 -14 24 q14 -8 24 -4 q-8 12 -22 14 l-4 10 z" fill="#34D399" opacity=".9"/>
+  <path d="M44 130 h44 l-5 22 a6 6 0 0 1 -6 5 h-22 a6 6 0 0 1 -6 -5 z" fill="#7C3AED"/>
+  <rect x="196" y="140" width="52" height="9" rx="3" fill="#DB2777"/>
+  <rect x="200" y="150" width="46" height="9" rx="3" fill="#2563EB"/>
+  <rect x="197" y="160" width="50" height="9" rx="3" fill="#7C3AED"/>
+  <circle cx="140" cy="86" r="46" fill="url(#sdGlow)"/>
+  <path class="sd-heart" transform="translate(110,54) scale(2.55)" fill="#F472B6" stroke="#FBCFE8" stroke-width=".7" d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
+  <rect x="24" y="172" width="252" height="4" rx="2" fill="rgba(255,255,255,.14)"/>
+</svg>`;
+
+function openStudyDateModal(opts = {}) {
+  const div = document.createElement("div");
+  div.className = "sd-overlay";
+  let themeKey = opts.theme || null;
+  let mins = 50;
+  const theme0 = SD_THEMES.find(t => t.key === themeKey);
+  div.innerHTML = `
+  <div class="sd-modal">
+    <div class="row" style="align-items:flex-start">
+      <h3 style="margin:0" class="grow">Create Study Date 💜</h3>
+      <button class="secondary" id="sdm-close" aria-label="Close">${icon("x", 16)}</button>
+    </div>
+    <label class="sd-lab">Title</label>
+    <input id="sdm-name" placeholder="e.g. DSA Revision Session" value="${theme0 ? esc(theme0.label) : esc(opts.name || "")}">
+    <label class="sd-lab">Subject (optional)</label>
+    <input id="sdm-subject" placeholder="e.g. DSA" value="${theme0 ? esc(theme0.subject) : ""}">
+    <div class="row">
+      <div class="grow"><label class="sd-lab">Date</label><input id="sdm-date" type="date" value="${opts.date || ""}"></div>
+      <div class="grow"><label class="sd-lab">Time</label><input id="sdm-time" type="time" value="19:00"></div>
+    </div>
+    <label class="sd-lab">Duration</label>
+    <div class="sd-mins">${[25, 50, 90, 120].map(m => `<button type="button" class="sd-min-chip ${m === 50 ? "on" : ""}" data-mins="${m}">${m} min</button>`).join("")}</div>
+    <label class="sd-lab">Theme</label>
+    <div class="sd-theme-grid" id="sdm-themes">
+      ${SD_THEMES.map(t => `<button type="button" class="sd-theme-pick ${t.key === themeKey ? "on" : ""}" data-theme="${t.key}"><span class="sd-theme-dot" style="background:${t.grad}"></span>${icon(t.icon, 15)} ${t.label}</button>`).join("")}
+    </div>
+    <label class="sd-lab">Message for your partner (optional)</label>
+    <input id="sdm-msg" placeholder="Bring your notes!">
+    <button class="cta-big" id="sdm-create" style="margin-top:16px">Create Study Date</button>
+    <p class="small muted" style="text-align:center;margin:10px 0 0">Leave the date empty for an instant date — the room opens right away.</p>
+  </div>`;
+  document.body.appendChild(div);
+  const close = () => div.remove();
+  div.querySelector("#sdm-close").onclick = close;
+  div.addEventListener("click", (e) => { if (e.target === div) close(); });
+  div.querySelectorAll(".sd-min-chip").forEach(c => c.onclick = () => { mins = Number(c.dataset.mins); div.querySelectorAll(".sd-min-chip").forEach(x => x.classList.toggle("on", x === c)); });
+  div.querySelectorAll(".sd-theme-pick").forEach(b => b.onclick = () => {
+    themeKey = themeKey === b.dataset.theme ? null : b.dataset.theme;
+    div.querySelectorAll(".sd-theme-pick").forEach(x => x.classList.toggle("on", x.dataset.theme === themeKey));
+    const t = SD_THEMES.find(x => x.key === themeKey);
+    if (t) {
+      const nameEl = div.querySelector("#sdm-name"), subjEl = div.querySelector("#sdm-subject");
+      if (!nameEl.value) nameEl.value = t.label;
+      if (!subjEl.value) subjEl.value = t.subject;
+    }
+  });
+  if (opts.focus === "date") setTimeout(() => div.querySelector("#sdm-date").focus(), 60);
+  if (opts.focus === "time") setTimeout(() => div.querySelector("#sdm-time").focus(), 60);
+  if (opts.focus === "theme") setTimeout(() => { const g = div.querySelector("#sdm-themes"); g.scrollIntoView({ block: "center" }); g.classList.add("pulse"); }, 60);
+  div.querySelector("#sdm-create").onclick = async () => {
+    try {
+      const dateVal = div.querySelector("#sdm-date").value;
+      const timeVal = div.querySelector("#sdm-time").value || "19:00";
+      const room = await api("/api/rooms", { method: "POST", body: JSON.stringify({
+        name: div.querySelector("#sdm-name").value || "Study Date",
+        subject_name: div.querySelector("#sdm-subject").value,
+        scheduled_at: dateVal ? `${dateVal}T${timeVal}` : null,
+        expected_minutes: mins,
+        message: div.querySelector("#sdm-msg").value,
+      })});
+      sdSetTheme(room.id, themeKey);
+      close();
+      if (dateVal) { toast("Study Date scheduled ✔"); render(); }
+      else { currentRoom = room.id; render(); }
+    } catch (e) { toast(e.message); }
+  };
+}
+
+function sdJoin(id) { currentRoom = Number(id); render(); }
+
+function paintSdRooms() {
+  const el = $("#sd-allrooms");
+  if (!el) return;
+  const next = sdNextRoom();
+  const others = sdState.rooms.filter(r => !next || r.id !== next.id);
+  el.innerHTML = sdState.showAll
+    ? (others.map(r => {
+        const th = sdThemeOf(r.id); const w = sdRoomWhen(r);
+        return `<div class="list-row"><span><b>${esc(r.name)}</b> ${r.subject_name ? "· " + esc(r.subject_name) : ""}<br>
+        <span class="small muted">${r.scheduled_at ? w.toLocaleString() : "Instant"} · ${r.expected_minutes} min ${th ? "· " + esc(th.label) : ""}</span></span>
+        <button data-join="${r.id}">Open room</button></div>`;
+      }).join("") || `<p class="muted small">No other rooms yet.</p>`)
+    : "";
+  el.querySelectorAll("[data-join]").forEach(b => b.onclick = () => sdJoin(b.dataset.join));
+}
+
+function sdNextRoom() {
+  const now = Date.now() - 15 * 60000;
+  const up = sdState.rooms.filter(r => r.scheduled_at && new Date(r.scheduled_at).getTime() >= now)
+    .sort((a, b) => new Date(a.scheduled_at) - new Date(b.scheduled_at));
+  return up[0] || sdState.rooms[0] || null;
+}
+
+function paintSdCal() {
+  const grid = $("#sd-cal-grid");
+  if (!grid) return;
+  const cur = sdState.cal, y = cur.getFullYear(), m = cur.getMonth();
+  $("#sd-cal-title").textContent = cur.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  const roomDays = {};
+  sdState.rooms.forEach(r => { const k = sdDayKey(sdRoomWhen(r)); (roomDays[k] = roomDays[k] || []).push(r); });
+  const startDay = new Date(y, m, 1).getDay();
+  const days = new Date(y, m + 1, 0).getDate();
+  const todayK = sdDayKey(new Date());
+  let cells = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(d => `<span class="sd-cal-dow">${d}</span>`).join("");
+  for (let i = 0; i < startDay; i++) cells += `<span></span>`;
+  for (let d = 1; d <= days; d++) {
+    const k = sdDayKey(new Date(y, m, d));
+    cells += `<button type="button" class="sd-cal-day ${k === todayK ? "today" : ""} ${sdState.sel === k ? "sel" : ""}" data-day="${k}">${d}${roomDays[k] ? "<i></i>" : ""}</button>`;
+  }
+  grid.innerHTML = cells;
+  grid.querySelectorAll("[data-day]").forEach(b => b.onclick = () => { sdState.sel = b.dataset.day; paintSdCal(); });
+  const list = $("#sd-day-list");
+  if (list) {
+    const dayRooms = sdState.sel ? (roomDays[sdState.sel] || []) : [];
+    list.innerHTML = !sdState.sel ? "" : dayRooms.length
+      ? dayRooms.map(r => `<div class="list-row"><span><b>${esc(r.name)}</b><br><span class="small muted">${sdFmtTime(sdRoomWhen(r))} · ${r.expected_minutes} min</span></span><button data-join="${r.id}">Join</button></div>`).join("")
+      : `<p class="small muted" style="margin:8px 0 0">No study dates this day. <button class="linklike" id="sd-day-add">Plan one →</button></p>`;
+    list.querySelectorAll("[data-join]").forEach(b => b.onclick = () => sdJoin(b.dataset.join));
+    const add = list.querySelector("#sd-day-add");
+    if (add) add.onclick = () => openStudyDateModal({ date: sdState.sel });
+  }
+}
+
 async function vStudyDate() {
   shell(`<h1>Study Date</h1><div class="card">Loading…</div>`);
-  const rooms = await api("/api/rooms");
+  const [rooms, sessions, plant] = await Promise.all([api("/api/rooms"), api("/api/sessions"), api("/api/plant")]);
   if (currentRoom) {
     const room = rooms.find(r => r.id === currentRoom);
     if (room) return vRoom(room);
     currentRoom = null;
   }
+  sdState.rooms = rooms; sdState.sessions = sessions; sdState.plant = plant;
+  if (!sdState.cal) { const n = new Date(); sdState.cal = new Date(n.getFullYear(), n.getMonth(), 1); }
+  const partner = me.partner;
+  const next = sdNextRoom();
+  const nextTheme = next ? sdThemeOf(next.id) : null;
+  const nw = next ? sdRoomWhen(next) : null;
+  const nEnd = next ? new Date(nw.getTime() + (next.expected_minutes || 50) * 60000) : null;
+  /* honest stats, this month, from real rooms + sessions */
+  const nowD = new Date();
+  const inMonth = (iso) => { const d = new Date(iso); return d.getFullYear() === nowD.getFullYear() && d.getMonth() === nowD.getMonth(); };
+  const monthSessions = sessions.filter(s => inMonth(s.started_at));
+  const together = monthSessions.filter(s => s.session_type === "Study Date");
+  const sharePct = monthSessions.length ? Math.round((together.length / monthSessions.length) * 100) : 0;
+  const togetherSecs = together.reduce((a, s) => a + (s.duration_seconds || 0), 0);
+  const togetherLabel = togetherSecs >= 3600 ? (togetherSecs / 3600).toFixed(1) + "h" : Math.round(togetherSecs / 60) + "m";
+  const totalDates = rooms.filter(r => inMonth(r.scheduled_at || r.created_at)).length;
+  const C = 213.63;
+  const memories = sessions.filter(s => s.session_type === "Study Date").slice(0, 5);
+  const roomName = (id) => { const r = rooms.find(x => x.id === id); return r ? r.name : null; };
   shell(`
-  <h1>Study Date</h1>
-  ${partnerBanner()}
-  <div class="card">
-    <h3 style="margin-top:0">Start or schedule a Study Date</h3>
-    <div class="row">
-      <input id="r-name" placeholder="Name, e.g. Evening DSA together" class="grow">
-      <input id="r-subject" placeholder="Subject (optional)" style="width:180px">
+  <div class="sd-page">
+    <section class="sd-hero">
+      <div class="sd-hero-text">
+        <h1>${icon("studydate", 30)} Study Date</h1>
+        <p>Plan special study sessions with your partner. 💜</p>
+      </div>
+      ${SD_SCENE}
+    </section>
+    ${partnerBanner()}
+    <section class="sd-banner">
+      <div class="sd-avatars"><span class="sd-av me">${sdInitial(me.user.name)}</span><span class="sd-av pa">${partner ? sdInitial(partner.name) : "?"}</span></div>
+      <div class="grow">
+        <b>${partner ? "Study together, grow together!" : "Study dates are better together"}</b>
+        <div class="small muted">${partner ? `Plan your next study date with ${esc(partner.name)} and make it count.` : "Connect your partner to plan study dates together — or start a solo room now."}</div>
+      </div>
+      <button class="sd-cta" id="sd-create-btn">Create Study Date →</button>
+    </section>
+    <section class="sd-tiles">
+      <button class="sd-tile" id="sd-tile-date">${icon("calendar", 22)}<b>Pick a Date</b><span>Choose when to study</span></button>
+      <button class="sd-tile" id="sd-tile-time">${icon("tracker", 22)}<b>Set Time</b><span>Set your study slot</span></button>
+      <button class="sd-tile" id="sd-tile-meeting">${icon("video", 22)}<b>Add Meeting</b><span>Start a study call now</span></button>
+      <button class="sd-tile" id="sd-tile-theme">${icon("ai", 22)}<b>Add Theme</b><span>Make it special</span></button>
+    </section>
+    <section class="card sd-upcoming">
+      <div class="row"><h3 style="margin:0" class="grow">⭐ Upcoming Study Date</h3><button class="linklike" id="sd-viewall">${sdState.showAll ? "Hide" : "View All →"}</button></div>
+      ${next ? `
+      <div class="sd-next" ${nextTheme ? `style="--sdgrad:${nextTheme.grad}"` : ""}>
+        <div class="sd-dateblock"><span>${nw.toLocaleDateString("en-US", { month: "short" }).toUpperCase()}</span><b>${nw.getDate()}</b><span>${nw.toLocaleDateString("en-US", { weekday: "short" })}</span></div>
+        <div class="grow">
+          <div class="sd-next-name">${esc(next.name)} 💜 ${next.subject_name ? `<span class="badge">${esc(next.subject_name)}</span>` : ""} <span class="badge">Together</span></div>
+          <div class="small muted" style="margin-top:5px">🕖 ${next.scheduled_at ? `${sdFmtTime(nw)} – ${sdFmtTime(nEnd)}` : "Instant room · join anytime"} · 📍 Online ${nextTheme ? "· " + esc(nextTheme.label) : ""}</div>
+          ${next.message ? `<div class="small" style="margin-top:4px">“${esc(next.message)}”</div>` : ""}
+        </div>
+        <button class="sd-join" data-join="${next.id}">▶ Join Room</button>
+      </div>` : `<p class="muted">No study dates yet — create your first one above. 💜</p>`}
+      <div id="sd-allrooms" style="margin-top:10px"></div>
+    </section>
+    <div class="sd-grid2">
+      <section class="card sd-cal">
+        <div class="row"><h3 style="margin:0" class="grow">Study Dates Calendar</h3>
+          <button class="secondary" id="sd-cal-prev">${icon("chevronL", 15)}</button>
+          <b id="sd-cal-title" style="min-width:130px;text-align:center"></b>
+          <button class="secondary" id="sd-cal-next">${icon("chevron", 15)}</button></div>
+        <div class="sd-cal-grid" id="sd-cal-grid"></div>
+        <div id="sd-day-list"></div>
+      </section>
+      <section class="card sd-stats">
+        <div class="row"><h3 style="margin:0" class="grow">📊 Study Date Stats</h3><span class="badge">This Month</span></div>
+        <div class="sd-stats-main">
+          <div class="sd-donut">
+            <svg viewBox="0 0 84 84">
+              <circle cx="42" cy="42" r="34" fill="none" stroke="var(--border)" stroke-width="9"/>
+              <circle cx="42" cy="42" r="34" fill="none" stroke="url(#sdDonutGrad)" stroke-width="9" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${(C * (1 - sharePct / 100)).toFixed(1)}" transform="rotate(-90 42 42)"/>
+              <defs><linearGradient id="sdDonutGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#A78BFA"/><stop offset="1" stop-color="#F0A6CA"/></linearGradient></defs>
+            </svg>
+            <div class="sd-donut-c"><b>${sharePct}%</b><span>together</span></div>
+          </div>
+          <div class="sd-stat-rows">
+            <div><span>💜 <b>${totalDates}</b></span><span class="small muted">Total Dates</span></div>
+            <div><span>🕖 <b>${togetherLabel}</b></span><span class="small muted">Together</span></div>
+            <div><span>🌱 <b>${plant.connected ? esc(plant.stage) : "—"}</b></span><span class="small muted">${plant.connected ? `Study Couple Plant · ${plant.energy} energy` : "Connect a partner to grow your plant"}</span></div>
+          </div>
+        </div>
+        <p class="sd-tip">💡 A perfect study date is the perfect blend of focus and fun! ✨</p>
+      </section>
     </div>
-    <div class="row" style="margin-top:8px">
-      <input id="r-when" type="datetime-local" style="width:230px">
-      <input id="r-mins" type="number" value="50" style="width:110px" title="Expected minutes">
-      <input id="r-msg" placeholder="Message for your partner (optional)" class="grow">
-      <button id="r-create">Create room</button>
-    </div>
-    <p class="small muted">Leave the date empty for an instant Study Date. Rooms are private to your couple — tokens are minted on the server and scoped to the room.</p>
-  </div>
-  <div class="card"><h3 style="margin-top:0">Your rooms</h3>
-    ${rooms.map(r => `<div class="list-row"><span><b>${esc(r.name)}</b> ${r.subject_name ? "· " + esc(r.subject_name) : ""}<br>
-      <span class="small muted">${r.scheduled_at ? new Date(r.scheduled_at).toLocaleString() : "Instant"} · ${r.expected_minutes} min · ${r.status}</span></span>
-      <button data-join="${r.id}">Open room</button></div>`).join("") || `<p class="muted small">No Study Dates yet.</p>`}
+    <section class="card sd-themes">
+      <div class="row"><h3 style="margin:0" class="grow">🔥 Popular Themes</h3><span class="small muted">Tap one to plan with it</span></div>
+      <div class="sd-theme-chips">
+        ${SD_THEMES.slice(0, 5).map(t => `<button class="sd-theme-chip" data-theme="${t.key}"><span class="sd-theme-dot" style="background:${t.grad}"></span>${icon(t.icon, 15)} ${t.label}</button>`).join("")}
+      </div>
+    </section>
+    <section class="card sd-memories">
+      <h3 style="margin-top:0">🕰️ Session Memories</h3>
+      ${memories.map(s => `<div class="list-row"><span><b>${esc(roomName(s.room_id) || s.subject_name || "Study Date")}</b><br><span class="small muted">${new Date(s.started_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })} · ${esc(s.subject_name || "Together")}</span></span><span class="badge">${fmtHMS(s.duration_seconds)}</span></div>`).join("") || `<p class="muted small">No study dates yet — your finished dates will live here as memories.</p>`}
+    </section>
   </div>`);
   wirePartnerBanner();
-  $("#r-create").onclick = async () => {
+  paintSdRooms();
+  paintSdCal();
+  $("#sd-create-btn").onclick = () => openStudyDateModal();
+  $("#sd-tile-date").onclick = () => openStudyDateModal({ focus: "date", date: sdDayKey(new Date()) });
+  $("#sd-tile-time").onclick = () => openStudyDateModal({ focus: "time", date: sdDayKey(new Date()) });
+  $("#sd-tile-theme").onclick = () => openStudyDateModal({ focus: "theme" });
+  $("#sd-tile-meeting").onclick = async () => {
     try {
-      const room = await api("/api/rooms", { method: "POST", body: JSON.stringify({
-        name: $("#r-name").value || "Study Date", subject_name: $("#r-subject").value,
-        scheduled_at: $("#r-when").value || null, expected_minutes: Number($("#r-mins").value) || 50,
-        message: $("#r-msg").value,
-      })});
-      currentRoom = room.id;
-      render();
+      const room = await api("/api/rooms", { method: "POST", body: JSON.stringify({ name: "Study Date", expected_minutes: 50 }) });
+      toast("Instant Study Date created 🎥");
+      currentRoom = room.id; render();
     } catch (e) { toast(e.message); }
   };
-  document.querySelectorAll("[data-join]").forEach(b => b.onclick = () => { currentRoom = Number(b.dataset.join); render(); });
+  const va = $("#sd-viewall");
+  if (va) va.onclick = () => { sdState.showAll = !sdState.showAll; va.textContent = sdState.showAll ? "Hide" : "View All →"; paintSdRooms(); };
+  document.querySelectorAll(".sd-upcoming [data-join]").forEach(b => b.onclick = () => sdJoin(b.dataset.join));
+  $("#sd-cal-prev").onclick = () => { sdState.cal = new Date(sdState.cal.getFullYear(), sdState.cal.getMonth() - 1, 1); paintSdCal(); };
+  $("#sd-cal-next").onclick = () => { sdState.cal = new Date(sdState.cal.getFullYear(), sdState.cal.getMonth() + 1, 1); paintSdCal(); };
+  document.querySelectorAll(".sd-theme-chip").forEach(c => c.onclick = () => openStudyDateModal({ theme: c.dataset.theme }));
 }
+
 
 async function vRoom(room) {
   shell(`<h1>${esc(room.name)}</h1><div class="card">Loading room…</div>`);
@@ -2168,9 +2426,22 @@ async function vRoom(room) {
     api(`/api/rooms/${room.id}/workspace`),
   ]);
   shell(`
+  <div class="room-shell" id="room-shell" data-amb="nebula">
   <div class="row"><button class="secondary" id="room-back">← All rooms</button>
   <h1 style="margin:0">${esc(room.name)}</h1>
   <span class="badge">${room.silent_mode ? "🤫 Silent Study Mode on" : "Silent mode off"}</span></div>
+  <div class="room-together">
+    <div class="sd-avatars"><span class="sd-av me">${sdInitial(me.user.name)}</span><span class="sd-av pa">${me.partner ? sdInitial(me.partner.name) : "?"}</span></div>
+    <div class="grow">
+      <b>${esc(me.user.name)} & ${me.partner ? esc(me.partner.name) : "your partner"}</b>
+      <div class="small muted" id="room-presence">${me.partner ? `Just you here for now — ${esc(me.partner.name)} can join from their Study Date page.` : "Connect a partner to study together."}</div>
+    </div>
+    <span class="badge" id="room-timer-chip" style="display:none"></span>
+  </div>
+  <div class="room-amb">
+    <span class="small muted">Ambience</span>
+    ${[["nebula", "🌌 Nebula"], ["rain", "🌧 Rain"], ["library", "📚 Library"], ["fireplace", "🔥 Fireplace"], ["lofi", "🎧 Lo-fi"]].map(([k, l]) => `<button type="button" class="room-amb-chip" data-amb-chip="${k}">${l}</button>`).join("")}
+  </div>
   <div style="height:12px"></div>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
     <div class="card">
@@ -2218,8 +2489,38 @@ async function vRoom(room) {
         <button class="danger" id="wb-clear">Clear board</button>
       </div>
     </div>
+  </div>
   </div>`);
   $("#room-back").onclick = () => { currentRoom = null; render(); };
+  /* Together bar: ambience picker, partner presence, shared focus timer. */
+  const roomShellEl = $("#room-shell");
+  const setPresence = (t) => { const el = $("#room-presence"); if (el) el.textContent = t; };
+  const ambFromTheme = { dsa: "nebula", maths: "library", project: "lofi", revision: "fireplace", fun: "rain", nebula: "nebula" };
+  let ambSaved = null, themeSaved = null;
+  try { ambSaved = localStorage.getItem("duora_amb_room_" + room.id); themeSaved = localStorage.getItem("duora_theme_room_" + room.id); } catch (_) {}
+  const setAmb = (a) => {
+    if (roomShellEl) roomShellEl.dataset.amb = a;
+    document.querySelectorAll("[data-amb-chip]").forEach(c => c.classList.toggle("on", c.dataset.ambChip === a));
+    try { localStorage.setItem("duora_amb_room_" + room.id, a); } catch (_) {}
+  };
+  setAmb(ambSaved || ambFromTheme[themeSaved] || "nebula");
+  document.querySelectorAll("[data-amb-chip]").forEach(c => c.onclick = () => setAmb(c.dataset.ambChip));
+  let roomSession = null;
+  const paintRoomTimer = () => {
+    const chip = $("#room-timer-chip");
+    if (!chip) return;
+    chip.style.display = roomSession ? "" : "none";
+    if (roomSession) chip.textContent = `⏱ Together: ${fmtHMS(sessionElapsed(roomSession))}`;
+  };
+  const loadRoomSession = async () => {
+    try { const a = await api("/api/sessions/active"); roomSession = a && a.session_type === "Study Date" ? a : null; } catch (_) { roomSession = null; }
+    paintRoomTimer();
+  };
+  loadRoomSession();
+  const roomTimerIv = setInterval(() => {
+    if (!roomShellEl || !document.body.contains(roomShellEl)) { clearInterval(roomTimerIv); return; }
+    paintRoomTimer();
+  }, 1000);
   // chat
   const loadChat = async () => {
     const box = $("#chat-box");
@@ -2283,6 +2584,8 @@ async function vRoom(room) {
         session_type: "Study Date", pomodoro_preset: $("#room-pomo").value,
         subject_name: room.subject_name || "", room_id: room.id,
       })});
+      roomSession = s; paintRoomTimer();
+      setPresence("Focus session running together 💜 — the timer above is shared.");
       $("#room-active").innerHTML = `Focus session running (started ${new Date(s.started_at).toLocaleTimeString()}). End it from the Study Tracker when you're done — it counts toward both your history and this room.`;
     } catch (e) { toast(e.message); }
   };
@@ -2297,9 +2600,12 @@ async function vRoom(room) {
           if (track.kind === "video" || track.kind === "audio") {
             const el = track.attach();
             $("#lk-remote").appendChild(el);
+            setPresence("Together now 💜 — you're studying side by side.");
           }
         });
+        lkRoom.on(LivekitClient.RoomEvent.ParticipantDisconnected, () => setPresence("Your partner left the video — the room is still open."));
         await lkRoom.connect(tokenInfo.ws_url, tokenInfo.token);
+        setPresence("You're in 🎥 — waiting for your partner to join the video.");
         await lkRoom.localParticipant.enableCameraAndMicrophone();
         const camPub = lkRoom.localParticipant.getTrackPublication(LivekitClient.Track.Source.Camera);
         if (camPub && camPub.track) $("#lk-local").appendChild(camPub.track.attach());
