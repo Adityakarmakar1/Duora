@@ -12,7 +12,7 @@ html[data-theme="light"] {
 }
 * { box-sizing: border-box; }
 body {
-  margin: 0; background: var(--bg); color: var(--text);
+  margin: 0; background: var(--bg); color: var(--text); overflow-x: clip;
   font-family: "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
 }
 a { color: var(--accent); }
@@ -1560,9 +1560,7 @@ label > input[type="checkbox"]:checked::after { transform: translateX(18px); bac
    blurred reflection pooled beneath it. Pause dims the orb and stops
    its breathing; ending collapses everything back to the sphere.
    Motion is slow and soft, like the pin — no snapping. ===== */
-.timer-stage { position: relative; flex: 0 0 auto; width: 214px; height: 232px; display: flex; align-items: center; justify-content: center;
-  transition: width .85s cubic-bezier(.45, 0, .25, 1); }
-.timer-stage.stage-live, .timer-stage.stage-paused { width: min(356px, 92vw); }
+.timer-stage { position: relative; flex: 0 1 356px; width: 100%; max-width: 356px; height: 232px; display: flex; align-items: center; justify-content: center; }
 .timer-stage .ring-wrap { margin: 0; transition: opacity .5s ease, transform .8s cubic-bezier(.45, 0, .25, 1), filter .8s ease; }
 .timer-stage.stage-live .ring-wrap, .timer-stage.stage-paused .ring-wrap { opacity: 0; transform: scale(.7); filter: blur(6px); pointer-events: none; }
 .timer-pill { position: absolute; left: 50%; top: 46%; z-index: 3; width: 96px; height: 96px; border-radius: 50%;
@@ -1572,7 +1570,7 @@ label > input[type="checkbox"]:checked::after { transform: translateX(18px); bac
   border: 1px solid rgba(255, 255, 255, .15);
   box-shadow: 0 24px 48px -18px rgba(0, 0, 0, .65), inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 -14px 26px rgba(167, 139, 250, .10);
   transition: width .85s cubic-bezier(.45, 0, .25, 1), height .85s cubic-bezier(.45, 0, .25, 1), border-radius .85s cubic-bezier(.45, 0, .25, 1), opacity .45s ease, transform .85s cubic-bezier(.45, 0, .25, 1); }
-.timer-stage.stage-live .timer-pill, .timer-stage.stage-paused .timer-pill { width: min(332px, 86vw); height: 106px; border-radius: 99px; opacity: 1; transform: translate(-50%, -50%) scale(1); }
+.timer-stage.stage-live .timer-pill, .timer-stage.stage-paused .timer-pill { width: min(332px, 94%); height: 106px; border-radius: 99px; opacity: 1; transform: translate(-50%, -50%) scale(1); }
 .tp-group { display: flex; flex-direction: column; align-items: center; min-width: 76px; opacity: 0; transform: translateY(8px); transition: opacity .35s ease, transform .5s ease; }
 .timer-stage.stage-live .tp-group, .timer-stage.stage-paused .tp-group { opacity: 1; transform: none; transition-delay: .38s, .38s; }
 .tp-num { font-size: 41px; font-weight: 200; line-height: 1; letter-spacing: .5px; color: #F5F3FA; font-variant-numeric: tabular-nums; }
@@ -1599,7 +1597,6 @@ label > input[type="checkbox"]:checked::after { transform: translateX(18px); bac
    All classes sd-prefixed. Layout follows the owner's mockup: hero with a
    night study scene, partner banner, quick tiles, upcoming card, calendar
    + stats, popular themes, session memories. */
-.sd-page { display: flex; flex-direction: column; gap: 16px; }
 .sd-hero {
   position: relative; overflow: hidden; border-radius: 26px; padding: 26px 28px;
   min-height: 168px; display: flex; align-items: center;
@@ -1797,28 +1794,13 @@ label > input[type="checkbox"]:checked::after { transform: translateX(18px); bac
   .room-shell { padding: 11px; border-radius: 20px; }
 }
 
-/* -------------------------------------------- Study Date richness pass
-   The first pass leaned on the app's flat .card; the owner's mockup is
-   deep-purple glass with glowing violet edges throughout. This block
-   gives the page its own purple world: a full-bleed backdrop sheet,
-   gradient cards, medallion icons, a compact calendar with a filled
-   gradient "today" (with its little heart, like the mockup), and the
-   three-stop donut. sd-scoped, appended last so it wins. */
-.sd-page {
-  margin: -24px; padding: 26px 24px 30px; border-radius: 0 0 30px 30px;
-  background:
-    radial-gradient(820px 420px at 88% -6%, rgba(219,39,119,.16), transparent 60%),
-    radial-gradient(760px 520px at -6% 4%, rgba(124,58,237,.22), transparent 58%),
-    radial-gradient(600px 500px at 50% 115%, rgba(96,165,250,.1), transparent 60%),
-    linear-gradient(168deg, #1C0F38 0%, #120A28 55%, #0C0620 100%);
-  border-bottom: 1px solid rgba(167,139,250,.25);
-}
-.sd-page .card, .sd-page .sd-banner {
-  background: linear-gradient(165deg, rgba(64,38,122,.55), rgba(34,20,70,.72) 55%, rgba(24,14,50,.85));
-  border: 1px solid rgba(167,139,250,.38);
-  box-shadow: 0 26px 54px -26px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.1), 0 0 0 1px rgba(0,0,0,.15);
-  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-}
+/* -------------------------------------------- Study Date components
+   (The full-bleed purple sheet and gradient card overrides that used
+   to live here were removed at the owner's request: the page now sits
+   in the normal app flow on standard themed cards, like every other
+   page, so mobile layout and the light/dark themes behave the same
+   everywhere. The hero keeps its night scene as a contained card.) */
+.sd-page { display: flex; flex-direction: column; gap: 16px; }
 .sd-page .sd-hero {
   background:
     radial-gradient(620px 300px at 84% -25%, rgba(240,166,202,.34), transparent 62%),
@@ -1881,7 +1863,6 @@ label > input[type="checkbox"]:checked::after { transform: translateX(18px); bac
 }
 .sd-theme-chip { background: rgba(124,58,237,.18); border-color: rgba(167,139,250,.35); }
 @media (max-width: 820px) {
-  .sd-page { margin: -16px -14px 0; padding: 18px 14px 22px; border-radius: 0 0 24px 24px; }
   .sd-cal-day { height: 40px; }
 }
 
@@ -1965,32 +1946,17 @@ label > input[type="checkbox"]:checked::after { transform: translateX(18px); bac
 }
 
 /* ------------------------------------------------ Analytics (neon redesign)
-   an-prefixed. Same purple world as Study Date: full-bleed sheet,
-   gradient glass cards, four hue-washed stat tiles with sparklines, a
+   an-prefixed. Four hue-washed stat tiles with sparklines, a
    smooth glowing chart, subject donut, partner consistency rings, an
    activity timeline and the stronger-together scene card. Bouncy
    springs on every tappable thing, staggered entrances. */
-.an-page {
-  display: flex; flex-direction: column; gap: 16px;
-  margin: -24px; padding: 26px 24px 30px; border-radius: 0 0 30px 30px;
-  background:
-    radial-gradient(820px 420px at 88% -6%, rgba(219,39,119,.15), transparent 60%),
-    radial-gradient(760px 520px at -6% 4%, rgba(124,58,237,.22), transparent 58%),
-    linear-gradient(168deg, #1C0F38 0%, #120A28 55%, #0C0620 100%);
-  border-bottom: 1px solid rgba(167,139,250,.25);
-}
+.an-page { display: flex; flex-direction: column; gap: 16px; }
 .an-page > * { animation: riseIn .55s cubic-bezier(.22,.8,.3,1) both; }
 .an-page > *:nth-child(2) { animation-delay: .05s; }
 .an-page > *:nth-child(3) { animation-delay: .1s; }
 .an-page > *:nth-child(4) { animation-delay: .15s; }
 .an-page > *:nth-child(5) { animation-delay: .2s; }
 .an-page > *:nth-child(6) { animation-delay: .25s; }
-.an-page .card {
-  background: linear-gradient(165deg, rgba(64,38,122,.55), rgba(34,20,70,.72) 55%, rgba(24,14,50,.85));
-  border: 1px solid rgba(167,139,250,.38);
-  box-shadow: 0 26px 54px -26px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.1);
-  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-}
 .an-head { display: flex; align-items: flex-start; gap: 14px; flex-wrap: wrap; }
 .an-head h1 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 32px; color: #fff; }
 .an-head h1 .luc { color: var(--accent2); filter: drop-shadow(0 0 10px color-mix(in srgb, var(--accent2) 80%, transparent)); }
@@ -2118,7 +2084,6 @@ label > input[type="checkbox"]:checked::after { transform: translateX(18px); bac
   .an-head-deco { display: none; }
 }
 @media (max-width: 820px) {
-  .an-page { margin: -16px -14px 0; padding: 18px 14px 22px; border-radius: 0 0 24px 24px; }
   .an-head h1 { font-size: 27px; }
   .an-journey-text { max-width: 78%; }
 }
@@ -2132,19 +2097,6 @@ label > input[type="checkbox"]:checked::after { transform: translateX(18px); bac
    theme switch (CSS variables on html[data-theme]) passed them by.
    These overrides repaint every sd/an surface in the light palette —
    same layouts and glows, daylight values. */
-html[data-theme="light"] .sd-page, html[data-theme="light"] .an-page {
-  background:
-    radial-gradient(820px 420px at 88% -6%, rgba(233,163,198,.28), transparent 60%),
-    radial-gradient(760px 520px at -6% 4%, rgba(139,117,219,.2), transparent 58%),
-    linear-gradient(168deg, #F4EFFF 0%, #FBF4FB 55%, #FFFFFF 100%);
-  border-bottom-color: rgba(139,117,219,.3);
-}
-html[data-theme="light"] .sd-page .card, html[data-theme="light"] .sd-page .sd-banner,
-html[data-theme="light"] .an-page .card {
-  background: linear-gradient(165deg, rgba(255,255,255,.95), rgba(243,238,255,.92) 60%, rgba(253,242,248,.94));
-  border-color: rgba(139,117,219,.38);
-  box-shadow: 0 22px 44px -26px rgba(80,60,160,.35), inset 0 1px 0 rgba(255,255,255,.9);
-}
 html[data-theme="light"] .sd-page .sd-hero {
   background:
     radial-gradient(560px 260px at 78% 108%, rgba(240,166,202,.4), transparent 62%),
@@ -2233,18 +2185,10 @@ html[data-theme="light"] .an-journey-text h3 { color: #2A1650; }
 html[data-theme="light"] .an-journey-text p { color: #5B5480; }
 
 /* -------------------------------------------- AI Assistant (neon redesign) */
-.ai-page { margin: -24px -24px -40px; padding: 22px 24px 46px; border-bottom: 1px solid rgba(167,139,250,.25);
-  background:
-    radial-gradient(820px 420px at 88% -6%, rgba(240,166,202,.14), transparent 60%),
-    radial-gradient(760px 520px at -6% 4%, rgba(124,58,237,.22), transparent 58%),
-    linear-gradient(168deg, #150A2E 0%, #1B0F38 42%, #221344 78%, #170B31 100%); }
 .ai-page > * { animation: sdRise .55s cubic-bezier(.34,1.4,.64,1) backwards; }
 .ai-page > *:nth-child(2) { animation-delay: .06s; } .ai-page > *:nth-child(3) { animation-delay: .12s; }
 .ai-page > *:nth-child(4) { animation-delay: .18s; } .ai-page > *:nth-child(5) { animation-delay: .24s; }
 .ai-page > *:nth-child(6) { animation-delay: .3s; }
-.ai-page .card { background: linear-gradient(165deg, rgba(88,60,168,.34), rgba(38,24,76,.55) 55%, rgba(30,18,60,.62));
-  border: 1px solid rgba(167,139,250,.42);
-  box-shadow: 0 22px 44px -24px rgba(3,0,12,.75), 0 0 30px -14px rgba(167,139,250,.4), inset 0 1px 0 rgba(255,255,255,.09); }
 .ai-titlebar { display: none; }
 .ai-titlebar h1 { margin: 0 0 2px; font-size: 24px; }
 .ai-titlebar p { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
@@ -2358,7 +2302,6 @@ html[data-theme="light"] .an-journey-text p { color: #5B5480; }
 @media (max-width: 1100px) { .ai-actions { grid-template-columns: repeat(3, 1fr); } .ai-script { display: none; } }
 @media (max-width: 900px) { .ai-grid { grid-template-columns: 1fr; } .ai-grid2 { grid-template-columns: 1fr; } }
 @media (max-width: 820px) {
-  .ai-page { margin: -16px -14px -118px; padding: 16px 14px 132px; }
   .ai-titlebar { display: block; }
   .ai-hero { flex-direction: column; text-align: center; padding: 18px 16px 20px; min-height: 0; }
   .ai-botwrap { width: 168px; }
@@ -2369,14 +2312,6 @@ html[data-theme="light"] .an-journey-text p { color: #5B5480; }
   .ai-chat { max-height: 380px; }
 }
 /* AI Assistant — light theme (built with the page, not bolted on) */
-html[data-theme="light"] .ai-page {
-  background:
-    radial-gradient(820px 420px at 88% -6%, rgba(233,163,198,.28), transparent 60%),
-    radial-gradient(760px 520px at -6% 4%, rgba(139,117,219,.2), transparent 58%),
-    linear-gradient(168deg, #F4EFFF 0%, #FBF4FB 55%, #FFFFFF 100%);
-  border-bottom-color: rgba(139,117,219,.3); }
-html[data-theme="light"] .ai-page .card { background: linear-gradient(165deg, rgba(255,255,255,.95), rgba(243,238,255,.92) 60%, rgba(253,242,248,.94));
-  border-color: rgba(139,117,219,.38); box-shadow: 0 22px 44px -26px rgba(80,60,160,.35), inset 0 1px 0 rgba(255,255,255,.9); }
 html[data-theme="light"] .ai-hero { background:
     radial-gradient(560px 260px at 78% 108%, rgba(240,166,202,.4), transparent 62%),
     radial-gradient(500px 300px at 6% -10%, rgba(167,139,250,.38), transparent 60%),
