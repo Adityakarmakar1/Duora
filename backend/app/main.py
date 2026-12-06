@@ -465,6 +465,41 @@ def delete_account(user: models.User = Depends(get_current_user), db: DbSession 
 
 # ---------------------------------------------------------- couples API
 
+def _dissolve_couple(db: DbSession, couple: models.Couple) -> None:
+    """Remove a couple workspace and everything that references it, in
+    an order Postgres accepts — its foreign keys are enforced, unlike
+    the local SQLite tests, so a bare `db.delete(couple)` fails live
+    whenever an invitation, plant or note exists. NOT-NULL dependents
+    are deleted, nullable references are detached, and shared vault
+    items fall back to private under their owner so nothing they own
+    becomes invisible."""
+    cid = couple.id
+    member_ids = [m.user_id for m in db.query(models.CoupleMember).filter(
+        models.CoupleMember.couple_id == cid).all()]
+    for model in (models.VaultFile, models.VaultFolder):
+        db.query(model).filter(model.couple_id == cid).update(
+            {"couple_id": None, "scope": "private"})
+    for model in (models.StudySession, models.Goal, models.Task,
+                  models.StudyRoom, models.CheckIn, models.Commitment,
+                  models.UserAchievement, models.Challenge, models.PartnerQuiz):
+        db.query(model).filter(model.couple_id == cid).update({"couple_id": None})
+    db.query(models.MotivationNote).filter(
+        models.MotivationNote.couple_id == cid).delete()
+    db.query(models.PlantProgress).filter(
+        models.PlantProgress.couple_id == cid).delete()
+    db.query(models.Invitation).filter(
+        models.Invitation.couple_id == cid).delete()
+    if member_ids:
+        db.query(models.FileShare).filter(
+            (models.FileShare.shared_by.in_(member_ids))
+            | (models.FileShare.shared_with.in_(member_ids))
+        ).delete(synchronize_session=False)
+    db.query(models.CoupleMember).filter(
+        models.CoupleMember.couple_id == cid).delete()
+    db.delete(couple)
+    db.commit()
+
+
 def _invite_code() -> str:
     alphabet = string.ascii_uppercase + string.digits
     return "DUO-" + "".join(secrets.choice(alphabet) for _ in range(6))
@@ -508,8 +543,6 @@ def accept_invitation(body: AcceptIn, user: models.User = Depends(get_current_us
     couple, partner = couple_of(db, user)
     if couple and partner:
         raise HTTPException(400, "You are already in a couple workspace")
-    if couple and not partner:
-        raise HTTPException(400, "You have a pending workspace of your own — disconnect it first")
     inv = db.query(models.Invitation).filter(
         models.Invitation.code == body.code.strip().upper()
     ).first()
@@ -524,6 +557,13 @@ def accept_invitation(body: AcceptIn, user: models.User = Depends(get_current_us
     ).count()
     if members >= 2:
         raise HTTPException(400, "This workspace already has two members")
+    if couple:
+        # The user has a pending workspace of their own — they generated
+        # a code earlier but nobody joined it. It has no partner and
+        # nothing shared, so dissolve it and let them join this one.
+        # (The old code dead-ended here with "disconnect it first", and
+        # disconnect itself could fail on Postgres — see _dissolve_couple.)
+        _dissolve_couple(db, couple)
     db.add(models.CoupleMember(couple_id=inv.couple_id, user_id=user.id))
     inv.used_by = user.id
     db.commit()
@@ -548,18 +588,7 @@ def disconnect(user: models.User = Depends(get_current_user), db: DbSession = De
     couple, partner = couple_of(db, user)
     if not couple:
         raise HTTPException(400, "You are not in a couple workspace")
-    db.query(models.CoupleMember).filter(
-        models.CoupleMember.couple_id == couple.id
-    ).delete()
-    db.query(models.Invitation).filter(
-        models.Invitation.couple_id == couple.id
-    ).update({"revoked": True})
-    db.query(models.FileShare).filter(
-        (models.FileShare.shared_by == user.id)
-        | (models.FileShare.shared_with == user.id)
-    ).delete()
-    db.delete(couple)
-    db.commit()
+    _dissolve_couple(db, couple)
     if partner:
         notify(db, partner.id, "Your partner disconnected. Your private data was not shared or transferred.")
     return {"ok": True}
