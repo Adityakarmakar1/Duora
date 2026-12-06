@@ -2126,3 +2126,108 @@ label > input[type="checkbox"]:checked::after { transform: translateX(18px); bac
   .an-page > *, .an-line, .an-area, .an-dseg, .an-head-deco { animation: none !important; }
   .an-line { stroke-dashoffset: 0; }
 }
+
+/* -------------------------------------------- Light theme: Study Date + Analytics
+   The sd/an pages were painted with hard-coded dark gradients, so the
+   theme switch (CSS variables on html[data-theme]) passed them by.
+   These overrides repaint every sd/an surface in the light palette —
+   same layouts and glows, daylight values. */
+html[data-theme="light"] .sd-page, html[data-theme="light"] .an-page {
+  background:
+    radial-gradient(820px 420px at 88% -6%, rgba(233,163,198,.28), transparent 60%),
+    radial-gradient(760px 520px at -6% 4%, rgba(139,117,219,.2), transparent 58%),
+    linear-gradient(168deg, #F4EFFF 0%, #FBF4FB 55%, #FFFFFF 100%);
+  border-bottom-color: rgba(139,117,219,.3);
+}
+html[data-theme="light"] .sd-page .card, html[data-theme="light"] .sd-page .sd-banner,
+html[data-theme="light"] .an-page .card {
+  background: linear-gradient(165deg, rgba(255,255,255,.95), rgba(243,238,255,.92) 60%, rgba(253,242,248,.94));
+  border-color: rgba(139,117,219,.38);
+  box-shadow: 0 22px 44px -26px rgba(80,60,160,.35), inset 0 1px 0 rgba(255,255,255,.9);
+}
+html[data-theme="light"] .sd-page .sd-hero {
+  background:
+    radial-gradient(560px 260px at 78% 108%, rgba(240,166,202,.4), transparent 62%),
+    radial-gradient(500px 300px at 6% -10%, rgba(167,139,250,.38), transparent 60%),
+    linear-gradient(180deg, #DCCFFB 0%, #E9D5F5 46%, #F6CFE3 78%, #FBDCEC 100%);
+  border-color: rgba(139,117,219,.45);
+  box-shadow: 0 30px 60px -30px rgba(80,60,160,.4), 0 0 44px -12px rgba(167,139,250,.35), inset 0 1px 0 rgba(255,255,255,.7);
+}
+html[data-theme="light"] .sd-hero::before {
+  background-image:
+    radial-gradient(1.6px 1.6px at 22px 30px, rgba(90,60,160,.55), transparent),
+    radial-gradient(1.2px 1.2px at 68px 84px, rgba(90,60,160,.45), transparent),
+    radial-gradient(1.4px 1.4px at 118px 22px, rgba(90,60,160,.5), transparent),
+    radial-gradient(1.1px 1.1px at 160px 96px, rgba(90,60,160,.4), transparent);
+}
+html[data-theme="light"] .sd-hero-text h1 { color: #2A1650; }
+html[data-theme="light"] .sd-hero-text p { color: #5B5480; }
+html[data-theme="light"] .sd-scene { opacity: .88; }
+html[data-theme="light"] .sd-tile {
+  background: linear-gradient(160deg, rgba(255,255,255,.95), rgba(243,238,255,.9));
+  border-color: rgba(139,117,219,.35);
+  box-shadow: 0 16px 32px -20px rgba(80,60,160,.35), inset 0 1px 0 rgba(255,255,255,.9);
+}
+html[data-theme="light"] .sd-next {
+  background: linear-gradient(120deg, rgba(139,117,219,.16), rgba(233,163,198,.16));
+  border-color: rgba(139,117,219,.45);
+  box-shadow: 0 18px 36px -20px rgba(80,60,160,.35), inset 0 1px 0 rgba(255,255,255,.8);
+}
+html[data-theme="light"] .sd-donut circle:first-child { stroke: rgba(36,34,54,.13); }
+html[data-theme="light"] .sd-tip {
+  background: linear-gradient(90deg, rgba(139,117,219,.2), rgba(233,163,198,.22));
+  border-color: rgba(139,117,219,.4);
+}
+html[data-theme="light"] .sd-theme-chip { background: rgba(139,117,219,.12); border-color: rgba(139,117,219,.35); }
+html[data-theme="light"] .sd-overlay { background: rgba(238,236,250,.45); }
+html[data-theme="light"] .sd-modal {
+  background: linear-gradient(160deg, rgba(255,255,255,.97), rgba(243,238,255,.98));
+  border-color: rgba(139,117,219,.4);
+  box-shadow: 0 40px 90px -30px rgba(80,60,160,.45), inset 0 1px 0 rgba(255,255,255,.9);
+}
+html[data-theme="light"] .sd-min-chip { background: rgba(36,34,54,.05); border-color: var(--border); }
+html[data-theme="light"] .sd-min-chip.on { background: linear-gradient(90deg, var(--accent), var(--accent2)); color: #fff; }
+html[data-theme="light"] .room-shell { border-color: rgba(139,117,219,.35); }
+html[data-theme="light"] .room-shell[data-amb="nebula"] { background: radial-gradient(700px 340px at 85% -10%, rgba(233,163,198,.25), transparent 60%), radial-gradient(600px 380px at 0% 110%, rgba(139,117,219,.22), transparent 60%), linear-gradient(150deg, #EFE9FD, #FBF4FB); }
+html[data-theme="light"] .room-shell[data-amb="rain"] { background: linear-gradient(160deg, #E3EAF6, #F2F0FA); }
+html[data-theme="light"] .room-shell[data-amb="rain"]::after {
+  background-image: repeating-linear-gradient(105deg, rgba(70,90,140,.16) 0 1px, transparent 1px 13px), repeating-linear-gradient(102deg, rgba(70,90,140,.09) 0 1px, transparent 1px 22px);
+}
+html[data-theme="light"] .room-shell[data-amb="library"] { background: radial-gradient(640px 320px at 50% -10%, rgba(217,160,60,.22), transparent 60%), linear-gradient(160deg, #FBF3E2, #F7F1FA); }
+html[data-theme="light"] .room-shell[data-amb="fireplace"] { background: linear-gradient(160deg, #FDF0E4, #F8F0FA); }
+html[data-theme="light"] .room-shell[data-amb="lofi"] { background: linear-gradient(120deg, #EFE7FB, #FBE9F2, #E7EEFB, #EFE7FB); background-size: 220% 220%; }
+html[data-theme="light"] .room-together { background: rgba(255,255,255,.6); border-color: rgba(139,117,219,.35); }
+html[data-theme="light"] .room-amb-chip { background: rgba(255,255,255,.65); border-color: var(--border); }
+html[data-theme="light"] .room-amb-chip.on { background: linear-gradient(90deg, var(--accent), var(--accent2)); color: #fff; }
+html[data-theme="light"] .an-head h1 { color: #2A1650; }
+html[data-theme="light"] .an-head p { color: #5B5480; }
+html[data-theme="light"] .an-seg, html[data-theme="light"] .an-tabs { background: rgba(255,255,255,.65); border-color: rgba(139,117,219,.35); }
+html[data-theme="light"] .an-tile { border-color: rgba(139,117,219,.35); box-shadow: 0 18px 36px -22px rgba(80,60,160,.4), inset 0 1px 0 rgba(255,255,255,.9); }
+html[data-theme="light"] .an-tile b { color: var(--text); }
+html[data-theme="light"] .t-violet { background: linear-gradient(160deg, rgba(139,117,219,.2), rgba(255,255,255,.95)); }
+html[data-theme="light"] .t-pink { background: linear-gradient(160deg, rgba(233,163,198,.25), rgba(255,255,255,.95)); }
+html[data-theme="light"] .t-teal { background: linear-gradient(160deg, rgba(45,212,191,.18), rgba(255,255,255,.95)); }
+html[data-theme="light"] .t-amber { background: linear-gradient(160deg, rgba(251,191,36,.22), rgba(255,255,255,.95)); }
+html[data-theme="light"] .an-axis { fill: #7A7396; }
+html[data-theme="light"] .an-grid { stroke: rgba(36,34,54,.09); }
+html[data-theme="light"] .an-line { stroke: #8B75DB; filter: drop-shadow(0 4px 10px rgba(139,117,219,.4)); }
+html[data-theme="light"] .an-dot { fill: #fff; stroke: #8B75DB; }
+html[data-theme="light"] .an-tip { background: rgba(255,255,255,.97); border-color: rgba(139,117,219,.5); box-shadow: 0 12px 24px -10px rgba(80,60,160,.4); }
+html[data-theme="light"] .an-tip b { color: var(--text); }
+html[data-theme="light"] .an-insights { border-top-color: rgba(36,34,54,.1); }
+html[data-theme="light"] .an-donut > svg circle:first-child { stroke: rgba(36,34,54,.12); }
+html[data-theme="light"] .an-donut-c b { color: var(--text); }
+html[data-theme="light"] .an-ring-box b { color: var(--text); }
+html[data-theme="light"] .an-ring-box svg circle:first-child { stroke: rgba(36,34,54,.12); }
+html[data-theme="light"] .an-together { background: linear-gradient(150deg, rgba(233,163,198,.25), rgba(139,117,219,.14)); border-color: rgba(233,163,198,.5); }
+html[data-theme="light"] .an-together b { color: var(--text); }
+html[data-theme="light"] .an-activity-card .an-act + .an-act { border-top-color: rgba(36,34,54,.08); }
+html[data-theme="light"] .an-journey {
+  background:
+    radial-gradient(420px 200px at 82% -10%, rgba(240,166,202,.45), transparent 60%),
+    linear-gradient(170deg, #DCCFFB, #F0D3EC 55%, #FBDCEC);
+  border-color: rgba(139,117,219,.45);
+  box-shadow: 0 22px 44px -26px rgba(80,60,160,.4), inset 0 1px 0 rgba(255,255,255,.7);
+}
+html[data-theme="light"] .an-journey-text h3 { color: #2A1650; }
+html[data-theme="light"] .an-journey-text p { color: #5B5480; }
