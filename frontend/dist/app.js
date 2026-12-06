@@ -2447,95 +2447,177 @@ async function vRoom(room) {
     api(`/api/rooms/${room.id}/token`, { method: "POST" }),
     api(`/api/rooms/${room.id}/workspace`),
   ]);
+  const myInitial = sdInitial(me.user.name);
+  const paInitial = me.partner ? sdInitial(me.partner.name) : "?";
   shell(`
-  <div class="room-shell" id="room-shell" data-amb="nebula">
-  <div class="row"><button class="secondary" id="room-back">← All rooms</button>
-  <h1 style="margin:0">${esc(room.name)}</h1>
-  <span class="badge">${room.silent_mode ? "🤫 Silent Study Mode on" : "Silent mode off"}</span></div>
-  <div class="room-together">
-    <div class="sd-avatars"><span class="sd-av me">${sdInitial(me.user.name)}</span><span class="sd-av pa">${me.partner ? sdInitial(me.partner.name) : "?"}</span></div>
+  <div class="room-shell" id="room-shell">
+  <div class="rm-head">
+    <button class="secondary" id="room-back">← All rooms</button>
+    <h1 class="rm-title">${esc(room.name)}</h1>
+    <span class="badge">${room.silent_mode ? "🤫 Silent mode on" : "Silent mode off"}</span>
+    <span class="rm-pills">
+      <span class="rm-pill" id="rm-pill-video">📷 Video off</span>
+      <span class="rm-pill" id="rm-pill-mic">🎤 Mic off</span>
+    </span>
+  </div>
+  <div class="card room-together">
+    <div class="sd-avatars"><span class="sd-av me">${myInitial}</span><span class="sd-av pa">${paInitial}</span></div>
     <div class="grow">
       <b>${esc(me.user.name)} & ${me.partner ? esc(me.partner.name) : "your partner"}</b>
       <div class="small muted" id="room-presence">${me.partner ? `Just you here for now — ${esc(me.partner.name)} can join from their Study Date page.` : "Connect a partner to study together."}</div>
     </div>
-    <span class="badge" id="room-timer-chip" style="display:none"></span>
   </div>
   <div class="room-amb">
     <span class="small muted">Ambience</span>
     ${[["nebula", "🌌 Nebula"], ["rain", "🌧 Rain"], ["library", "📚 Library"], ["fireplace", "🔥 Fireplace"], ["lofi", "🎧 Lo-fi"]].map(([k, l]) => `<button type="button" class="room-amb-chip" data-amb-chip="${k}">${l}</button>`).join("")}
   </div>
-  <div style="height:12px"></div>
-  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
-    <div class="card">
-      <h3 style="margin-top:0">Video</h3>
-      <div id="lk-local"></div><div id="lk-remote"></div>
-      ${tokenInfo.configured
-        ? `<div class="row"><button id="lk-join">🎥 Join with camera & mic</button>
-           <button class="secondary" id="lk-screen">🖥️ Share screen</button>
-           <button class="danger" id="lk-leave">Leave video</button></div>
-           <p class="small muted">Camera and mic stay off until you join. Sharing uses your browser's own permission prompt — nothing is ever captured silently.</p>`
-        : `<p class="small" style="color:var(--warning)">${esc(tokenInfo.message || "Video pending — LiveKit is not configured on this server.")}</p>
-           <p class="small muted">Everything else in this room works now: chat, shared Pomodoro, notes and whiteboard.</p>`}
-      <div style="height:10px"></div>
-      <h4>Shared Pomodoro</h4>
-      <div class="row">
-        <select id="room-pomo" style="width:130px"><option value="25/5">25 / 5</option><option value="50/10">50 / 10</option><option value="90/15">90 / 15</option></select>
-        <button id="room-pomo-start">Start focus session together</button>
-        <button class="secondary" id="room-silent">${room.silent_mode ? "Turn silent mode off" : "🤫 Silent Study Mode"}</button>
-      </div>
-      <div id="room-active" class="small" style="margin-top:8px"></div>
+  <div class="rm-grid">
+    <div class="rm-main">
+      <section class="card rm-stage-card" id="rm-stage-card" data-amb="nebula">
+        <div class="rm-stage-head"><h3 style="margin:0">Video</h3><span class="rm-conn" id="rm-conn">● Camera off</span></div>
+        <div class="rm-tiles">
+          <div class="rm-tile">
+            <div class="rm-media" id="lk-local"></div>
+            <div class="rm-placeholder" id="rm-local-ph"><span class="rm-ph-av">${myInitial}</span><span>Your camera is off</span></div>
+            <div class="rm-tag"><span class="rm-tag-av">${myInitial}</span><span class="rm-tag-name">${esc(me.user.name)}</span><span class="rm-live" id="rm-local-live" hidden>● LIVE</span></div>
+          </div>
+          <div class="rm-tile">
+            <div class="rm-media" id="lk-remote"></div>
+            <div class="rm-placeholder" id="rm-remote-ph"><span class="rm-ph-av">${paInitial}</span><span>${me.partner ? `${esc(me.partner.name)} hasn't joined yet` : "No partner connected"}</span></div>
+            <div class="rm-tag"><span class="rm-tag-av">${paInitial}</span><span class="rm-tag-name">${me.partner ? esc(me.partner.name) : "Partner"}</span><span class="rm-live" id="rm-remote-live" hidden>● LIVE</span></div>
+          </div>
+        </div>
+        ${tokenInfo.configured
+          ? `<div class="rm-joinrow" id="rm-joinrow">
+               <button id="lk-join">🎥 Join with camera & mic</button>
+               <p class="small muted" style="margin:8px 0 0">Camera and mic stay off until you join. Sharing uses your browser's own permission prompt — nothing is ever captured silently.</p>
+             </div>
+             <div class="rm-controls" id="rm-controls" hidden>
+               <button class="rm-ctl" id="lk-mic" title="Mute or unmute">🎤</button>
+               <button class="rm-ctl" id="lk-cam" title="Camera on or off">📷</button>
+               <button class="rm-ctl" id="lk-screen" title="Share your screen">🖥️</button>
+               <button class="rm-leave" id="lk-leave">📞 Leave Call</button>
+             </div>`
+          : `<p class="small" style="color:var(--warning)">${esc(tokenInfo.message || "Video pending — LiveKit is not configured on this server.")}</p>
+             <p class="small muted">Everything else in this room works now: chat, shared Pomodoro, notes and whiteboard.</p>`}
+      </section>
+      <section class="card rm-pomo">
+        <div class="rm-pomo-top">
+          <span class="rm-pomo-label">⏱ Shared Pomodoro · <span class="rm-pomo-state" id="rm-pomo-state">No focus session running</span></span>
+          <select id="room-pomo" style="width:118px"><option value="25/5">25 / 5</option><option value="50/10">50 / 10</option><option value="90/15">90 / 15</option></select>
+        </div>
+        <div class="rm-pomo-time" id="rm-pomo-time">--:--</div>
+        <div class="rm-pomo-bar"><i id="rm-pomo-fill"></i></div>
+        <div class="row" style="flex-wrap:wrap">
+          <button id="room-pomo-start">Start focus session together</button>
+          <button class="secondary" id="rm-pomo-pause" hidden>⏸ Pause</button>
+          <button class="danger" id="rm-pomo-end" hidden>End session</button>
+        </div>
+        <div id="room-active" class="small" style="margin-top:8px"></div>
+        <div class="rm-silent-row">
+          <span>🤫 Silent Study Mode</span>
+          <button class="rm-switch ${room.silent_mode ? "on" : ""}" id="room-silent" role="switch" aria-checked="${room.silent_mode}" aria-label="Silent study mode"><i></i></button>
+        </div>
+      </section>
     </div>
-    <div class="card">
-      <h3 style="margin-top:0">Live chat</h3>
-      <div class="chatbox" id="chat-box"></div>
-      <div class="row" style="margin-top:8px">
-        ${["❤️","👍","☕","🔥","📚","✨"].map(e => `<button class="secondary" data-react="${e}">${e}</button>`).join("")}
-      </div>
-      <div class="row" style="margin-top:8px">
-        <input id="chat-input" placeholder="Message…" class="grow">
-        <button id="chat-send">Send</button>
-      </div>
+    <div class="rm-side">
+      <section class="card rm-chat-card">
+        <div class="rm-stage-head"><h3 style="margin:0">Live chat</h3><span class="rm-conn ok">● Live</span></div>
+        <div class="rm-chat-msgs" id="chat-box"></div>
+        <div class="row rm-reactions">
+          ${["❤️","👍","☕","🔥","📚","✨"].map(e => `<button class="secondary" data-react="${e}">${e}</button>`).join("")}
+        </div>
+        <div class="row" style="margin-top:8px">
+          <input id="chat-input" placeholder="Message…" class="grow">
+          <button id="chat-send">Send</button>
+        </div>
+      </section>
+      <section class="card rm-notes">
+        <h3 style="margin-top:0">Shared notes</h3>
+        <textarea id="room-notes" rows="6" placeholder="Notes you both can edit…">${esc(workspace.notes || "")}</textarea>
+        <div style="height:8px"></div><button id="notes-save">Save notes</button>
+      </section>
     </div>
   </div>
-  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
-    <div class="card">
-      <h3 style="margin-top:0">Shared notes</h3>
-      <textarea id="room-notes" rows="8" placeholder="Notes you both can edit…">${esc(workspace.notes || "")}</textarea>
-      <div style="height:8px"></div><button id="notes-save">Save notes</button>
+  <section class="card rm-board">
+    <h3 style="margin-top:0">Whiteboard</h3>
+    <canvas class="whiteboard" id="wb" width="640" height="360"></canvas>
+    <div class="row" style="margin-top:8px">
+      <button class="secondary" id="wb-save">Save board</button>
+      <button class="danger" id="wb-clear">Clear board</button>
     </div>
-    <div class="card">
-      <h3 style="margin-top:0">Whiteboard</h3>
-      <canvas class="whiteboard" id="wb" width="640" height="360"></canvas>
-      <div class="row" style="margin-top:8px">
-        <button class="secondary" id="wb-save">Save board</button>
-        <button class="danger" id="wb-clear">Clear board</button>
-      </div>
-    </div>
-  </div>
+  </section>
   </div>`);
   $("#room-back").onclick = () => { currentRoom = null; render(); };
-  /* Together bar: ambience picker, partner presence, shared focus timer. */
+  /* Together bar: ambience picker (tints the stage), presence, call state. */
   const roomShellEl = $("#room-shell");
+  const stageCard = $("#rm-stage-card");
   const setPresence = (t) => { const el = $("#room-presence"); if (el) el.textContent = t; };
   const ambFromTheme = { dsa: "nebula", maths: "library", project: "lofi", revision: "fireplace", fun: "rain", nebula: "nebula" };
   let ambSaved = null, themeSaved = null;
   try { ambSaved = localStorage.getItem("duora_amb_room_" + room.id); themeSaved = localStorage.getItem("duora_theme_room_" + room.id); } catch (_) {}
   const setAmb = (a) => {
-    if (roomShellEl) roomShellEl.dataset.amb = a;
+    if (stageCard) stageCard.dataset.amb = a;
     document.querySelectorAll("[data-amb-chip]").forEach(c => c.classList.toggle("on", c.dataset.ambChip === a));
     try { localStorage.setItem("duora_amb_room_" + room.id, a); } catch (_) {}
   };
   setAmb(ambSaved || ambFromTheme[themeSaved] || "nebula");
   document.querySelectorAll("[data-amb-chip]").forEach(c => c.onclick = () => setAmb(c.dataset.ambChip));
-  let roomSession = null;
+  /* Call state: pills, connection line, placeholders. */
+  let inCall = false, remoteIn = false, micOn = true, camOn = true;
+  const paintCall = () => {
+    const pv = $("#rm-pill-video"), pm = $("#rm-pill-mic"), conn = $("#rm-conn");
+    if (pv) { pv.textContent = inCall && camOn ? "📷 Video on" : "📷 Video off"; pv.classList.toggle("on", inCall && camOn); }
+    if (pm) { pm.textContent = inCall && micOn ? "🎤 Mic on" : "🎤 Mic off"; pm.classList.toggle("on", inCall && micOn); }
+    if (conn) conn.textContent = !inCall ? "● Camera off"
+      : remoteIn ? "● 2 participants · Connected" : "● 1 participant · Waiting for partner";
+    const jl = $("#rm-local-live"), rl = $("#rm-remote-live");
+    if (jl) jl.hidden = !(inCall && camOn);
+    if (rl) rl.hidden = !remoteIn;
+    const lph = $("#rm-local-ph"), rph = $("#rm-remote-ph");
+    if (lph) lph.style.display = inCall && camOn ? "none" : "";
+    if (rph) rph.style.display = remoteIn ? "none" : "";
+    const jr = $("#rm-joinrow"), ct = $("#rm-controls");
+    if (jr) jr.hidden = inCall;
+    if (ct) ct.hidden = !inCall;
+    const mic = $("#lk-mic"), cam = $("#lk-cam");
+    if (mic) mic.classList.toggle("off", !micOn);
+    if (cam) cam.classList.toggle("off", !camOn);
+  };
+  paintCall();
+  /* Shared Pomodoro bar. */
+  let roomSession = null, rmTotalSec = 0;
   const paintRoomTimer = () => {
-    const chip = $("#room-timer-chip");
-    if (!chip) return;
-    chip.style.display = roomSession ? "" : "none";
-    if (roomSession) chip.textContent = `⏱ Together: ${fmtHMS(sessionElapsed(roomSession))}`;
+    const timeEl = $("#rm-pomo-time"), stateEl = $("#rm-pomo-state"), fill = $("#rm-pomo-fill");
+    const startBtn = $("#room-pomo-start"), pauseBtn = $("#rm-pomo-pause"), endBtn = $("#rm-pomo-end");
+    if (!timeEl) return;
+    if (!roomSession) {
+      timeEl.textContent = "--:--";
+      stateEl.textContent = "No focus session running";
+      if (fill) fill.style.width = "0%";
+      if (startBtn) startBtn.hidden = false;
+      if (pauseBtn) pauseBtn.hidden = true;
+      if (endBtn) endBtn.hidden = true;
+      return;
+    }
+    const elapsed = sessionElapsed(roomSession);
+    timeEl.textContent = fmtHMS(elapsed) + (rmTotalSec ? " / " + fmtHMS(rmTotalSec) : "");
+    stateEl.textContent = roomSession.status === "paused" ? "Focus Session Paused" : "Focus Session Active";
+    if (fill) fill.style.width = rmTotalSec ? Math.min(100, 100 * elapsed / rmTotalSec) + "%" : "0%";
+    if (startBtn) startBtn.hidden = true;
+    if (pauseBtn) { pauseBtn.hidden = false; pauseBtn.textContent = roomSession.status === "paused" ? "▶ Resume" : "⏸ Pause"; }
+    if (endBtn) endBtn.hidden = false;
   };
   const loadRoomSession = async () => {
-    try { const a = await api("/api/sessions/active"); roomSession = a && a.session_type === "Study Date" ? a : null; } catch (_) { roomSession = null; }
+    try {
+      const a = await api("/api/sessions/active");
+      // The backend relabels preset sessions as "Pomodoro", so a room
+      // session is recognised by its room_id, not its type.
+      roomSession = a && (a.room_id === room.id || a.session_type === "Study Date") ? a : null;
+      if (roomSession) {
+        try { rmTotalSec = Number(localStorage.getItem("duora_rpt_" + roomSession.id)) || 0; } catch (_) { rmTotalSec = 0; }
+      }
+    } catch (_) { roomSession = null; }
     paintRoomTimer();
   };
   loadRoomSession();
@@ -2543,17 +2625,19 @@ async function vRoom(room) {
     if (!roomShellEl || !document.body.contains(roomShellEl)) { clearInterval(roomTimerIv); return; }
     paintRoomTimer();
   }, 1000);
-  // chat
+  // chat — fixed-height scroll area; only follows new messages when already near the bottom
   const loadChat = async () => {
     const box = $("#chat-box");
     if (!box) return;
+    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 90;
     const msgs = await api(`/api/rooms/${room.id}/chat`);
     box.innerHTML = msgs.map(m => m.kind === "reaction"
       ? `<div class="chatmsg ${m.user_id === me.user.id ? "mine" : ""}" style="font-size:20px">${esc(m.text)}</div>`
       : `<div class="chatmsg ${m.user_id === me.user.id ? "mine" : ""}"><b>${esc(m.author)}</b> · <span class="small">${new Date(m.created_at).toLocaleTimeString()}</span><br>${esc(m.text)}</div>`).join("");
-    box.scrollTop = box.scrollHeight;
+    if (nearBottom) box.scrollTop = box.scrollHeight;
   };
   await loadChat();
+  { const box = $("#chat-box"); if (box) box.scrollTop = box.scrollHeight; }
   chatInterval = setInterval(loadChat, 3000);
   const sendChat = async (text, kind = "text") => {
     if (!text) return;
@@ -2602,13 +2686,35 @@ async function vRoom(room) {
   };
   $("#room-pomo-start").onclick = async () => {
     try {
+      const preset = $("#room-pomo").value;
       const s = await api("/api/sessions/start", { method: "POST", body: JSON.stringify({
-        session_type: "Study Date", pomodoro_preset: $("#room-pomo").value,
+        session_type: "Study Date", pomodoro_preset: preset,
         subject_name: room.subject_name || "", room_id: room.id,
       })});
-      roomSession = s; paintRoomTimer();
-      setPresence("Focus session running together 💜 — the timer above is shared.");
-      $("#room-active").innerHTML = `Focus session running (started ${new Date(s.started_at).toLocaleTimeString()}). End it from the Study Tracker when you're done — it counts toward both your history and this room.`;
+      roomSession = s;
+      rmTotalSec = (parseInt(preset.split("/")[0], 10) || 25) * 60;
+      try { localStorage.setItem("duora_rpt_" + s.id, String(rmTotalSec)); } catch (_) {}
+      paintRoomTimer();
+      setPresence("Focus session running together 💜 — the timer in this room is shared.");
+      $("#room-active").innerHTML = `Focus session running (started ${new Date(s.started_at).toLocaleTimeString()}). It counts toward both your history and this room.`;
+    } catch (e) { toast(e.message); }
+  };
+  $("#rm-pomo-pause").onclick = async () => {
+    if (!roomSession) return;
+    const action = roomSession.status === "paused" ? "resume" : "pause";
+    try {
+      await api(`/api/sessions/${roomSession.id}/${action}`, { method: "POST" });
+      await loadRoomSession();
+    } catch (e) { toast(e.message); }
+  };
+  $("#rm-pomo-end").onclick = async () => {
+    if (!roomSession) return;
+    try {
+      await api(`/api/sessions/${roomSession.id}/end`, { method: "POST" });
+      roomSession = null; rmTotalSec = 0;
+      $("#room-active").innerHTML = "";
+      paintRoomTimer();
+      toast("Focus session ended ✔");
     } catch (e) { toast(e.message); }
   };
   // LiveKit
@@ -2622,17 +2728,46 @@ async function vRoom(room) {
           if (track.kind === "video" || track.kind === "audio") {
             const el = track.attach();
             $("#lk-remote").appendChild(el);
+            if (track.kind === "video") { remoteIn = true; paintCall(); }
             setPresence("Together now 💜 — you're studying side by side.");
           }
         });
-        lkRoom.on(LivekitClient.RoomEvent.ParticipantDisconnected, () => setPresence("Your partner left the video — the room is still open."));
+        lkRoom.on(LivekitClient.RoomEvent.ParticipantDisconnected, () => {
+          remoteIn = false;
+          const r = $("#lk-remote"); if (r) r.innerHTML = "";
+          paintCall();
+          setPresence("Your partner left the video — the room is still open.");
+        });
         await lkRoom.connect(tokenInfo.ws_url, tokenInfo.token);
-        setPresence("You're in 🎥 — waiting for your partner to join the video.");
         await lkRoom.localParticipant.enableCameraAndMicrophone();
         const camPub = lkRoom.localParticipant.getTrackPublication(LivekitClient.Track.Source.Camera);
         if (camPub && camPub.track) $("#lk-local").appendChild(camPub.track.attach());
+        inCall = true; micOn = true; camOn = true;
+        paintCall();
+        setPresence("You're in 🎥 — waiting for your partner to join the video.");
         toast("Connected 🎥");
       } catch (e) { toast("Video: " + e.message); }
+    };
+    $("#lk-mic").onclick = async () => {
+      if (!lkRoom) return;
+      try {
+        micOn = !micOn;
+        await lkRoom.localParticipant.setMicrophoneEnabled(micOn);
+        paintCall();
+      } catch (e) { toast("Mic: " + e.message); }
+    };
+    $("#lk-cam").onclick = async () => {
+      if (!lkRoom) return;
+      try {
+        camOn = !camOn;
+        await lkRoom.localParticipant.setCameraEnabled(camOn);
+        if (camOn) {
+          const camPub = lkRoom.localParticipant.getTrackPublication(LivekitClient.Track.Source.Camera);
+          const local = $("#lk-local");
+          if (camPub && camPub.track && local && !local.querySelector("video")) local.appendChild(camPub.track.attach());
+        }
+        paintCall();
+      } catch (e) { toast("Camera: " + e.message); }
     };
     $("#lk-screen").onclick = async () => {
       try {
@@ -2640,7 +2775,13 @@ async function vRoom(room) {
         await lkRoom.localParticipant.setScreenShareEnabled(true);
       } catch (e) { toast("Screen share: " + e.message); }
     };
-    $("#lk-leave").onclick = async () => { if (lkRoom) { await lkRoom.disconnect(); lkRoom = null; $("#lk-local").innerHTML = ""; $("#lk-remote").innerHTML = ""; } };
+    $("#lk-leave").onclick = async () => {
+      if (lkRoom) { await lkRoom.disconnect(); lkRoom = null; }
+      $("#lk-local").innerHTML = ""; $("#lk-remote").innerHTML = "";
+      inCall = false; remoteIn = false;
+      paintCall();
+      setPresence(me.partner ? `Just you here for now — ${me.partner.name} can join from their Study Date page.` : "Connect a partner to study together.");
+    };
   }
 }
 
