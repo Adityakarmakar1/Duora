@@ -2830,6 +2830,19 @@ async function vRoom(room) {
   // LiveKit
   if (tokenInfo.configured) {
     let lkRoom = null;
+    // (Re)attach the current camera track, dropping any stale video
+    // element left by the previous camera session. LiveKit re-acquires
+    // the camera on unmute, so the track can be a new one while the old
+    // element is still in the tile — skipping the attach then left a dead
+    // frame and the camera never visibly came back on.
+    const attachLocalCamera = () => {
+      if (!lkRoom) return;
+      const camPub = lkRoom.localParticipant.getTrackPublication(LivekitClient.Track.Source.Camera);
+      const local = $("#lk-local");
+      if (!camPub || !camPub.track || !local) return;
+      local.querySelectorAll("video").forEach((v) => v.remove());
+      local.appendChild(camPub.track.attach());
+    };
     $("#lk-join").onclick = async () => {
       try {
         if (!window.LivekitClient) throw new Error("LiveKit client failed to load");
@@ -2850,13 +2863,21 @@ async function vRoom(room) {
         });
         lkRoom.on(LivekitClient.RoomEvent.TrackUnsubscribed, (track) => {
           if (track.source === LivekitClient.Track.Source.ScreenShare) setSharing(null);
+          if (track.kind === "video" && track.source === LivekitClient.Track.Source.Camera) { remoteIn = false; paintCall(); }
           track.detach().forEach((el) => el.remove());
+        });
+        lkRoom.on(LivekitClient.RoomEvent.TrackMuted, (pub, participant) => {
+          if (pub.source === LivekitClient.Track.Source.Camera && participant && !participant.isLocal) { remoteIn = false; paintCall(); }
+        });
+        lkRoom.on(LivekitClient.RoomEvent.TrackUnmuted, (pub, participant) => {
+          if (pub.source === LivekitClient.Track.Source.Camera && participant && !participant.isLocal) { remoteIn = true; paintCall(); }
         });
         lkRoom.localParticipant.on(LivekitClient.ParticipantEvent.LocalTrackPublished, (pub) => {
           if (pub.source === LivekitClient.Track.Source.ScreenShare && pub.track) {
             $("#lk-screen-share").appendChild(pub.track.attach());
             setSharing({ who: "me", name: "You" });
           }
+          if (pub.source === LivekitClient.Track.Source.Camera && pub.track) attachLocalCamera();
         });
         lkRoom.localParticipant.on(LivekitClient.ParticipantEvent.LocalTrackUnpublished, (pub) => {
           if (pub.source === LivekitClient.Track.Source.ScreenShare) setSharing(null);
@@ -2870,8 +2891,7 @@ async function vRoom(room) {
         });
         await lkRoom.connect(tokenInfo.ws_url, tokenInfo.token);
         await lkRoom.localParticipant.enableCameraAndMicrophone();
-        const camPub = lkRoom.localParticipant.getTrackPublication(LivekitClient.Track.Source.Camera);
-        if (camPub && camPub.track) $("#lk-local").appendChild(camPub.track.attach());
+        attachLocalCamera();
         inCall = true; micOn = true; camOn = true;
         paintCall();
         setPresence("You're in 🎥 — waiting for your partner to join the video.");
@@ -2880,24 +2900,22 @@ async function vRoom(room) {
     };
     $("#lk-mic").onclick = async () => {
       if (!lkRoom) return;
+      const next = !micOn;
       try {
-        micOn = !micOn;
-        await lkRoom.localParticipant.setMicrophoneEnabled(micOn);
-        paintCall();
+        await lkRoom.localParticipant.setMicrophoneEnabled(next);
+        micOn = next;
       } catch (e) { toast("Mic: " + e.message); }
+      paintCall();
     };
     $("#lk-cam").onclick = async () => {
       if (!lkRoom) return;
+      const next = !camOn;
       try {
-        camOn = !camOn;
-        await lkRoom.localParticipant.setCameraEnabled(camOn);
-        if (camOn) {
-          const camPub = lkRoom.localParticipant.getTrackPublication(LivekitClient.Track.Source.Camera);
-          const local = $("#lk-local");
-          if (camPub && camPub.track && local && !local.querySelector("video")) local.appendChild(camPub.track.attach());
-        }
-        paintCall();
+        await lkRoom.localParticipant.setCameraEnabled(next);
+        camOn = next;
+        if (camOn) attachLocalCamera();
       } catch (e) { toast("Camera: " + e.message); }
+      paintCall();
     };
     $("#lk-screen").onclick = async () => {
       try {
@@ -2914,7 +2932,15 @@ async function vRoom(room) {
       } catch (e) { toast("Screen share: " + e.message); }
     };
     $("#lk-leave").onclick = async () => {
-      if (lkRoom) { await lkRoom.disconnect(); lkRoom = null; }
+      if (lkRoom) {
+        const r = lkRoom; lkRoom = null;
+        try {
+          await Promise.race([r.disconnect(), new Promise((res) => setTimeout(res, 1500))]);
+        } catch (_) { /* the reset below must run even if disconnect fails */ }
+        try {
+          r.localParticipant.getTrackPublications().forEach((p) => { if (p.track && p.track.stop) p.track.stop(); });
+        } catch (_) {}
+      }
       $("#lk-local").innerHTML = ""; $("#lk-remote").innerHTML = "";
       inCall = false; remoteIn = false;
       setSharing(null); setPin(null);
