@@ -730,7 +730,6 @@ function shell(mainHtml) {
   $("#logout-btn-m").onclick = doLogout;
   $("#theme-btn").onclick = doTheme;
   $("#theme-btn-m").onclick = doTheme;
-  wireSpotlight();
   initWheel();
   postRenderFx();
   // Warm the cache for the main screens so switching feels instant.
@@ -739,23 +738,6 @@ function shell(mainHtml) {
     const warm = () => ["/api/dashboard", "/api/calendar", "/api/subjects", "/api/sessions", "/api/tasks", "/api/exams", "/api/rooms", "/api/plant"].forEach((u) => api(u).catch(() => {}));
     if (window.requestIdleCallback) requestIdleCallback(warm, { timeout: 2500 }); else setTimeout(warm, 1200);
   }
-}
-
-/* Magic-Bento style edge light: cards remember the pointer position and
-   glow along their border near it. One delegated listener, wired once. */
-function wireSpotlight() {
-  if (window.__spotWired) return;
-  window.__spotWired = true;
-  if (!window.matchMedia("(pointer: fine)").matches) return;
-  document.addEventListener("pointermove", (e) => {
-    const card = e.target.closest && e.target.closest(".card, .bento-card, .sheet-tile");
-    document.querySelectorAll(".spot-lit").forEach((el) => { if (el !== card) el.classList.remove("spot-lit"); });
-    if (!card) return;
-    const r = card.getBoundingClientRect();
-    card.style.setProperty("--mx", ((e.clientX - r.left) / r.width * 100).toFixed(1) + "%");
-    card.style.setProperty("--my", ((e.clientY - r.top) / r.height * 100).toFixed(1) + "%");
-    card.classList.add("spot-lit");
-  }, { passive: true });
 }
 
 async function boot() {
