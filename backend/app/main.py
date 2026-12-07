@@ -391,6 +391,26 @@ class PreferencesIn(BaseModel):
     privacy: dict | None = None
 
 
+class ProfileIn(BaseModel):
+    name: str
+
+
+@app.put("/api/me/profile")
+def update_profile(
+    body: ProfileIn,
+    user: models.User = Depends(get_current_user),
+    db: DbSession = Depends(get_db),
+):
+    # The name that comes from Google (or from the email prefix) is often
+    # not the person's real name, so it must be changeable after sign-up.
+    name = (body.name or "").strip()
+    if not name or len(name) > 120:
+        raise HTTPException(400, "Please enter a name between 1 and 120 characters")
+    user.name = name
+    db.commit()
+    return {"ok": True, "user": public_user(user)}
+
+
 @app.put("/api/me/preferences")
 def update_preferences(
     body: PreferencesIn,
