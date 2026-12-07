@@ -370,6 +370,8 @@ const ICON_PATHS = {
   monitor: `<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 8v5M9.5 10.5 12 8l2.5 2.5M8 21h8M12 17v4"/>`,
   phone: `<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.13.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.45c.9.34 1.84.57 2.8.7A2 2 0 0 1 22 16.9z"/>`,
   smile: `<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/>`,
+  pin: `<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1z"/>`,
+  pip: `<rect x="2" y="4" width="20" height="14" rx="2"/><rect x="12.5" y="11.5" width="6" height="4.5" rx="1" fill="currentColor" stroke="none"/>`,
   checkcircle: `<circle cx="12" cy="12" r="9.2"/><path d="m8.4 12.4 2.4 2.4 4.8-5.4"/>`,
   trophy: `<path d="M8 21h8M12 17.5V21M7.5 4h9v5a4.5 4.5 0 0 1-9 0z"/><path d="M7.5 5.5H4.2A1.2 1.2 0 0 0 3 6.7C3 8.9 4.6 10.2 7.5 10.2M16.5 5.5h3.3A1.2 1.2 0 0 1 21 6.7c0 2.2-1.6 3.5-4.5 3.5"/>`,
   code: `<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>`,
@@ -2461,17 +2463,32 @@ async function vRoom(room) {
     <div class="rm-main">
       <section class="card rm-stage-card" id="rm-stage-card" data-amb="nebula">
         <div class="rm-vid-head"><h3 style="margin:0">Video</h3><span class="rm-conn" id="rm-conn">● Camera off</span></div>
-        <div class="rm-tiles">
-          <div class="rm-tile">
+        <div class="rm-tiles" id="rm-tiles">
+          <div class="rm-tile rm-tile-local">
             <div class="rm-media" id="lk-local"></div>
             <div class="rm-placeholder" id="rm-local-ph"><span class="rm-ph-av">${myInitial}</span><span>Your camera is off</span></div>
             <div class="rm-tag"><span class="rm-tag-av">${myInitial}</span><span class="rm-tag-name">${esc(me.user.name)}</span><span class="rm-live" id="rm-local-live" hidden>● LIVE</span></div>
+            <div class="rm-tile-btns">
+              <button class="rm-tile-btn" id="rm-pin-local" title="Pin my video — make it the large one">${icon("pin", 15)}</button>
+              <button class="rm-tile-btn" id="rm-pip-local" title="Pop my video out in picture-in-picture">${icon("pip", 15)}</button>
+            </div>
           </div>
-          <div class="rm-tile">
+          <div class="rm-tile rm-tile-remote">
             <div class="rm-media" id="lk-remote"></div>
             <div class="rm-placeholder" id="rm-remote-ph"><span class="rm-ph-av">${paInitial}</span><span>${me.partner ? `${esc(me.partner.name)} hasn't joined yet` : "No partner connected"}</span></div>
             <div class="rm-tag"><span class="rm-tag-av">${paInitial}</span><span class="rm-tag-name">${me.partner ? esc(me.partner.name) : "Partner"}</span><span class="rm-live" id="rm-remote-live" hidden>● LIVE</span></div>
+            <div class="rm-tile-btns">
+              <button class="rm-tile-btn" id="rm-pin-remote" title="Pin partner's video — make it the large one">${icon("pin", 15)}</button>
+              <button class="rm-tile-btn" id="rm-pip-remote" title="Pop partner's video out in picture-in-picture">${icon("pip", 15)}</button>
+            </div>
           </div>
+        </div>
+        <div class="rm-share" id="rm-share" hidden>
+          <div class="rm-share-head">
+            <span class="rm-share-label" id="rm-share-label"></span>
+            <button class="rm-tile-btn" id="rm-share-pip" title="Pop the shared screen out in picture-in-picture">${icon("pip", 15)}</button>
+          </div>
+          <div class="rm-media rm-share-media" id="lk-screen-share"></div>
         </div>
         ${tokenInfo.configured
           ? `<div class="rm-joinrow" id="rm-joinrow">
@@ -2577,6 +2594,49 @@ async function vRoom(room) {
     if (conn) conn.classList.toggle("ok", inCall && remoteIn);
   };
   paintCall();
+  /* Pin, picture-in-picture and the Zoom-style screen-share layout.
+     Pin is single-select: one video pinned at a time (tap again to
+     unpin). A pinned video goes large with the other as a small floating
+     cutout; while a screen is shared the shared screen stays large and
+     the pin only highlights one of the two small video cutouts. */
+  let pinned = null, sharing = null;
+  const setPin = (who) => {
+    pinned = pinned === who ? null : who;
+    const tiles = $("#rm-tiles");
+    if (tiles) { if (pinned) tiles.dataset.pinned = pinned; else delete tiles.dataset.pinned; }
+    const pl = $("#rm-pin-local"), pr = $("#rm-pin-remote");
+    if (pl) pl.classList.toggle("on", pinned === "local");
+    if (pr) pr.classList.toggle("on", pinned === "remote");
+  };
+  const setSharing = (info) => {
+    sharing = info;
+    const stage = $("#rm-stage-card"), share = $("#rm-share");
+    if (share) share.hidden = !info;
+    if (stage) stage.classList.toggle("rm-sharing", !!info);
+    const lbl = $("#rm-share-label");
+    if (lbl) lbl.textContent = info
+      ? (info.who === "me" ? "You are sharing your screen" : `${info.name} is sharing their screen`)
+      : "";
+    const sb = $("#lk-screen");
+    if (sb) sb.classList.toggle("live2", !!(info && info.who === "me"));
+    if (!info) { const s = $("#lk-screen-share"); if (s) s.innerHTML = ""; }
+  };
+  const pipVideo = async (el) => {
+    if (!el) { toast("There's no video to pop out yet — turn the camera on first"); return; }
+    if (document.pictureInPictureElement === el) {
+      try { await document.exitPictureInPicture(); } catch (_) {}
+      return;
+    }
+    if (!("requestPictureInPicture" in el)) { toast("Picture-in-picture isn't supported in this browser"); return; }
+    if (!el.srcObject) { toast("There's no video to pop out yet — turn the camera on first"); return; }
+    try { await el.play(); await el.requestPictureInPicture(); }
+    catch (e) { toast("Couldn't pop out the video: " + e.message); }
+  };
+  $("#rm-pin-local").onclick = () => setPin("local");
+  $("#rm-pin-remote").onclick = () => setPin("remote");
+  $("#rm-pip-local").onclick = () => pipVideo($("#lk-local video"));
+  $("#rm-pip-remote").onclick = () => pipVideo($("#lk-remote video"));
+  $("#rm-share-pip").onclick = () => pipVideo($("#lk-screen-share video"));
   /* Shared Pomodoro bar. */
   let roomSession = null, rmTotalSec = 0;
   const paintRoomTimer = () => {
@@ -2774,17 +2834,37 @@ async function vRoom(room) {
       try {
         if (!window.LivekitClient) throw new Error("LiveKit client failed to load");
         lkRoom = new LivekitClient.Room({ adaptiveStream: true });
-        lkRoom.on(LivekitClient.RoomEvent.TrackSubscribed, (track) => {
-          if (track.kind === "video" || track.kind === "audio") {
-            const el = track.attach();
+        lkRoom.on(LivekitClient.RoomEvent.TrackSubscribed, (track, _pub, participant) => {
+          if (track.kind === "audio") { $("#lk-remote").appendChild(track.attach()); return; }
+          if (track.kind !== "video") return;
+          const el = track.attach();
+          if (track.source === LivekitClient.Track.Source.ScreenShare) {
+            // Screen share is its own large view — it never replaces a camera.
+            $("#lk-screen-share").appendChild(el);
+            setSharing({ who: "partner", name: (participant && participant.name) || (me.partner && me.partner.name) || "Your partner" });
+          } else {
             $("#lk-remote").appendChild(el);
-            if (track.kind === "video") { remoteIn = true; paintCall(); }
+            remoteIn = true; paintCall();
             setPresence("Together now 💜 — you're studying side by side.");
           }
+        });
+        lkRoom.on(LivekitClient.RoomEvent.TrackUnsubscribed, (track) => {
+          if (track.source === LivekitClient.Track.Source.ScreenShare) setSharing(null);
+          track.detach().forEach((el) => el.remove());
+        });
+        lkRoom.localParticipant.on(LivekitClient.ParticipantEvent.LocalTrackPublished, (pub) => {
+          if (pub.source === LivekitClient.Track.Source.ScreenShare && pub.track) {
+            $("#lk-screen-share").appendChild(pub.track.attach());
+            setSharing({ who: "me", name: "You" });
+          }
+        });
+        lkRoom.localParticipant.on(LivekitClient.ParticipantEvent.LocalTrackUnpublished, (pub) => {
+          if (pub.source === LivekitClient.Track.Source.ScreenShare) setSharing(null);
         });
         lkRoom.on(LivekitClient.RoomEvent.ParticipantDisconnected, () => {
           remoteIn = false;
           const r = $("#lk-remote"); if (r) r.innerHTML = "";
+          if (sharing && sharing.who === "partner") setSharing(null);
           paintCall();
           setPresence("Your partner left the video — the room is still open.");
         });
@@ -2822,13 +2902,22 @@ async function vRoom(room) {
     $("#lk-screen").onclick = async () => {
       try {
         if (!lkRoom) throw new Error("Join the video first");
-        await lkRoom.localParticipant.setScreenShareEnabled(true);
+        const start = !(sharing && sharing.who === "me");
+        await lkRoom.localParticipant.setScreenShareEnabled(start);
+        if (start) {
+          const pub = lkRoom.localParticipant.getTrackPublication(LivekitClient.Track.Source.ScreenShare);
+          if (pub && pub.track) {
+            $("#lk-screen-share").appendChild(pub.track.attach());
+            setSharing({ who: "me", name: "You" });
+          }
+        }
       } catch (e) { toast("Screen share: " + e.message); }
     };
     $("#lk-leave").onclick = async () => {
       if (lkRoom) { await lkRoom.disconnect(); lkRoom = null; }
       $("#lk-local").innerHTML = ""; $("#lk-remote").innerHTML = "";
       inCall = false; remoteIn = false;
+      setSharing(null); setPin(null);
       paintCall();
       setPresence(me.partner ? `Just you here for now — ${me.partner.name} can join from their Study Date page.` : "Connect a partner to study together.");
     };
