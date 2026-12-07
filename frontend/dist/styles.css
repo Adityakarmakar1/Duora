@@ -266,11 +266,6 @@ body {
   position: relative;
   transition: transform .25s ease, box-shadow .25s ease;
 }
-.spot-lit { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 38%, transparent), 0 20px 38px -20px rgba(0,0,0,.55); }
-.card.spot-lit::before, .bento-card.spot-lit::before, .sheet-tile.spot-lit::before {
-  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-  background: radial-gradient(250px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--accent) 17%, transparent), transparent 65%);
-}
 @media (pointer: fine) {
   .card:hover, .bento-card:hover { transform: translateY(-2px); }
 }
