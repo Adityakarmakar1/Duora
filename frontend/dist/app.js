@@ -4070,6 +4070,9 @@ async function vSettings() {
   <div class="card">
     <h3 style="margin-top:0">Profile & preferences</h3>
     <p class="small muted">Signed in as <b>${esc(me.user.name)}</b> (${esc(me.user.email)})</p>
+    <label>Your name</label>
+    <p class="small muted" style="margin:2px 0 6px">This is the name your partner sees — in the room, in chat and on the dashboard. Google sign-in fills it from your Google account (or your email), so change it here if that isn't your real name.</p>
+    <div class="row"><input id="set-name" value="${esc(me.user.name)}" maxlength="120" style="max-width:280px"><button id="set-name-save">Save name</button></div>
     <label>Daily study goal (minutes)</label>
     <div class="row"><input id="set-goal" type="number" value="${me.daily_goal_minutes}" style="width:130px"><button id="set-goal-save">Save</button></div>
     <label>Privacy — what your partner can see</label>
@@ -4099,6 +4102,12 @@ async function vSettings() {
     <p class="small muted">Disconnecting never exposes or transfers private files — sharing is revoked and the shared workspace is closed for both of you. Deleting your account removes your data permanently.</p>
   </div>`);
   wirePartnerBanner();
+  $("#set-name-save").onclick = async () => {
+    const name = $("#set-name").value.trim();
+    if (!name) { toast("Please enter a name"); return; }
+    await api("/api/me/profile", { method: "PUT", body: JSON.stringify({ name }) });
+    toast("Name updated"); await boot();
+  };
   $("#set-goal-save").onclick = async () => {
     await api("/api/me/preferences", { method: "PUT", body: JSON.stringify({ daily_goal_minutes: Number($("#set-goal").value) }) });
     toast("Saved"); await boot();
